@@ -15,6 +15,7 @@ import { sleep } from "./utils/helpers"
 import ChatbotPrompt from "./components/chatbot-prompt"
 import { getDialog, sendMessageToBot, type PublicChatApiMessage } from "./utils/api"
 import { useFbIosWebviewClass } from "./hooks/useFbIosWebviewClass"
+import type { ShopifyCartConfig } from './utils/shopify-kit'
 
 export type WidgetContext = {
   open: {
@@ -62,6 +63,7 @@ export type WidgetPosition = {
 export type MessageInputPosition = "bottom" | "top";
 
 export type ChatbotWidgetProps = {
+  shopifyCart?: ShopifyCartConfig;
   theme?: ThemeInput,
   themeTokens?: Partial<ThemeTokens>,
   notificationBadge?: boolean,
@@ -156,6 +158,7 @@ const isWidgetPositionPreset = (value: unknown): value is WidgetPositionPreset =
 };
 
 export default function ChatbotWidget({
+  shopifyCart,
   theme = 'boring',
   themeTokens,
   notificationBadge = true,
@@ -429,7 +432,7 @@ export default function ChatbotWidget({
     setIsTyping(true)
 
     try {
-      const answer = await sendMessageToBot(input, { apiBaseUrl })
+      const answer = await sendMessageToBot(input, { apiBaseUrl, shopifyCart })
 
       const botResponse: Message = {
         content: answer,
@@ -517,7 +520,7 @@ export default function ChatbotWidget({
               )}
 
               {orderedMessages.map(({ message, index }, orderIndex) => (
-                <ChatbotMessage key={`${message.sender}-${index}`} message={message} index={orderIndex} />
+                <ChatbotMessage key={`${message.sender}-${index}`} message={message} index={orderIndex} shopifyCart={shopifyCart} />
               ))}
 
               {/* Typing Indicator */}

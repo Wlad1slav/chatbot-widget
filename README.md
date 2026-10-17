@@ -17,6 +17,7 @@ Last update: **April 3, 2026**.
 - [buzzcrafts.art](https://buzzcrafts.art/) - Gift store centered on anniversary gifts by year and milestone-based present ideas.
 
 ## Features
+- [x] Shopify kit cards: current variants and prices, one-click addition to the existing cart, then checkout.
 - [x] Token-based theming (`theme` presets + `themeTokens` overrides + CSS variables).
 - [x] Animated popup window – the chat window is anchored to the bottom-right corner and opens/collapses with smooth animation.
 - [x] Open button + message badge
@@ -35,6 +36,20 @@ Last update: **April 3, 2026**.
 - [ ] Full-page context handling – ability to send the entire page context to the server along with the user’s message.
 
 ## Required API
+
+### Shopify kit cards (0.1.9+)
+
+Enable cards in the normal mount configuration:
+
+```typescript
+shopifyCart: { storeDomain: 'shop.example' }
+```
+
+The widget sends `capabilities.shopifyCart` with chat messages. The chatbot API validates the domain against the agent's allowed domains and adds generic shopping-card instructions. Product tools must return product URLs; the model selects handles from those results. No store-specific script, prompt installation, or activation step is required.
+
+Cards load current options, availability and prices from the current Shopify storefront. Fully sold-out products are omitted; if availability changes after the recommendation, the card updates before allowing checkout. Clicking **Add kit & checkout** adds the selected variants in one request, preserves existing cart items, verifies the result and opens checkout. Product recommendations alone do not change the cart. Clients without `shopifyCart` keep the normal text interface.
+
+Publish normally with `npm publish` (or `npm run deploy`); `prepublishOnly` type-checks and builds the package. Set the published version in the theme's CDN URL and deploy the updated chatbot API.
 
 `apiBaseUrl` must point to a specific public chat endpoint.
 

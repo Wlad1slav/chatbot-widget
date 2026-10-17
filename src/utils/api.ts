@@ -1,4 +1,5 @@
 import axios from "axios"
+import type { ShopifyCartConfig } from './shopify-kit'
 
 type ApiEnvelope<T> = {
     data: T;
@@ -29,6 +30,7 @@ type PublicCreateMessageResult = {
 
 export type PublicChatRequestConfig = {
     apiBaseUrl: string;
+    shopifyCart?: ShopifyCartConfig;
 }
 
 const SESSION_STORAGE_KEY_PREFIX = "chatbot-widget-session:";
@@ -90,6 +92,7 @@ export const sendMessageToBot = async (message: string, config: PublicChatReques
         baseUrl,
         {
             text: message,
+            ...(config.shopifyCart ? { capabilities: { shopifyCart: config.shopifyCart } } : {}),
             ...(sessionUuid ? { sessionUuid } : {})
         },
         {

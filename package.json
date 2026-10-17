@@ -1,6 +1,6 @@
 {
   "name": "ai-chatbot-widget",
-  "version": "0.1.6",
+  "version": "0.1.9",
   "type": "module",
   "main": "dist/chatbot-widget.iife.js",
   "module": "dist/chatbot-widget.es.js",
@@ -9,10 +9,13 @@
     "dist"
   ],
   "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "test:browser": "npm run build && playwright test",
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
+    "prepublishOnly": "tsc -b && npm run build",
     "deploy": "npm publish --access public"
   },
   "dependencies": {
@@ -26,6 +29,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.25.0",
+    "@playwright/test": "^1.64.1",
     "@types/node": "^24.0.12",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",

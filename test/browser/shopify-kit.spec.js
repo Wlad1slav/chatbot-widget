@@ -1,0 +1,129 @@
+import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+const widget = readFileSync(new URL('../../dist/chatbot-widget.iife.js', import.meta.url), 'utf8');
+const handles = ['travel-bottle', 'travel-towel', 'travel-mat'];
+const products = [
+    { handle: handles[0], title: 'Travel Bottle', variants: [{ id: 101, title: 'Ivory', price: 1999, available: true }, { id: 102, title: 'Black', price: 1999, available: true }] },
+    { handle: handles[1], title: 'Travel Towel', variants: [{ id: 201, title: 'Blue', price: 1499, available: true }, { id: 202, title: 'Black', price: 1499, available: false }] },
+    { handle: handles[2], title: 'Travel Mat', variants: [{ id: 301, title: 'Green', price: 1199, available: true }, { id: 302, title: 'Black', price: 1199, available: true }] }
+];
+
+async function setup(page, { failAdd = false, changePrice = false, soldOutProduct = false, sender = 'OUTPUT', cartEnabled = true } = {}) {
+    const state = { chatRequests: [], additions: [], checkout: false, cart: [{ variant_id: 999, quantity: 2 }, { variant_id: 101, quantity: 1 }] };
+    const reads = {};
+    await page.route('http://shop.example/**', async route => {
+        const url = new URL(route.request().url());
+        const json = data => route.fulfill({ json: data });
+        if (url.pathname === '/') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="background:#f4f2eb;font-family:Arial;padding:40px"><h1>Shopify kit test</h1><p>Isolated test storefront. Products and cart responses are fixtures; no order is placed.</p><button id="open-chat">Open shopping assistant</button><div id="chatbot"></div><script src="/widget.js"></script><script>window.Shopify={routes:{root:'/en/'}};ChatbotWidget.mountChatbotWidget('#chatbot',{apiBaseUrl:'/api/chat/1',title:'Shopping assistant',openTriggerId:'open-chat',${cartEnabled ? "shopifyCart:{storeDomain:'shop.example'}," : ''}theme:'boring'});</script></body></html>` });
+        if (url.pathname === '/widget.js') return route.fulfill({ contentType: 'application/javascript; charset=utf-8', body: widget });
+        if (url.pathname === '/api/chat/1' && route.request().method() === 'POST') {
+            state.chatRequests.push(route.request().postDataJSON());
+            return json({ data: { sessionUuid: 'test-session', output: { text: 'Received your request.' } } });
+        }
+        if (url.pathname === '/api/chat/1') return json({ data: { sessionUuid: 'test-session', messages: [{ id: 1, type: sender, text: `A compact travel kit. Choose your options below.\n\n[Choose options & checkout](https://shop.example/#chatbot-kit=${handles.join(',')})` }] } });
+        if (url.pathname === '/en/cart.js') return json({ currency: 'USD', items: state.cart });
+        if (url.pathname === '/en/cart/add.js') {
+            const body = route.request().postDataJSON();
+            state.additions.push(body);
+            if (failAdd) return route.fulfill({ status: 422, json: { description: 'Sold out' } });
+            for (const item of body.items) {
+                const existing = state.cart.find(v => v.variant_id === item.id);
+                if (existing) existing.quantity += item.quantity;
+                else state.cart.push({ variant_id: item.id, quantity: item.quantity });
+            }
+            return json({ items: body.items });
+        }
+        if (url.pathname === '/en/checkout') { state.checkout = true; return route.fulfill({ body: '<h1>Test checkout reached</h1>' }); }
+        const handle = url.pathname.match(/^\/en\/products\/(.+)\.js$/)?.[1];
+        if (handle) {
+            reads[handle] = (reads[handle] ?? 0) + 1;
+            const product = structuredClone(products.find(p => p.handle === handle));
+            if (soldOutProduct && handle === handles[0]) product.variants.forEach(variant => { variant.available = false; });
+            if (changePrice && handle === handles[0] && reads[handle] > 1) product.variants[0].price += 100;
+            return json(product);
+        }
+        return route.fulfill({ status: 404, body: 'Unknown fixture route' });
+    });
+    await page.goto('http://shop.example/');
+    await page.getByRole('button', { name: 'Open shopping assistant' }).click();
+    return state;
+}
+
+test('one click adds all items, preserves the existing cart and reaches checkout', async ({ page }) => {
+    const state = await setup(page);
+    await expect(page.getByText('Subtotal: $46.97 USD')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add kit & checkout' })).toHaveCSS('color', 'rgb(255, 255, 255)');
+    await expect(page.locator('option', { hasText: 'Black — Sold out' })).toHaveJSProperty('disabled', true);
+    await page.getByLabel('Travel Mat option').selectOption('302');
+    await page.getByRole('button', { name: 'Add kit & checkout' }).click();
+    await expect(page.getByRole('heading', { name: 'Test checkout reached' })).toBeVisible();
+    expect(state.additions).toEqual([{ items: [{ id: 101, quantity: 1 }, { id: 201, quantity: 1 }, { id: 302, quantity: 1 }] }]);
+    expect(state.cart.find(i => i.variant_id === 999).quantity).toBe(2);
+    expect(state.cart.find(i => i.variant_id === 101).quantity).toBe(2);
+});
+
+test('an inventory error stays in the storefront and prevents blind duplicate retries', async ({ page }) => {
+    const state = await setup(page, { failAdd: true });
+    await page.getByRole('button', { name: 'Add kit & checkout' }).click();
+    await expect(page.getByRole('alert')).toContainText('Your cart may have changed');
+    await expect(page.getByRole('button', { name: 'Review your cart to continue' })).toBeDisabled();
+    expect(state.checkout).toBe(false);
+    expect(state.additions).toHaveLength(1);
+});
+
+test('fully sold-out products are removed from the kit', async ({ page }) => {
+    await setup(page, { soldOutProduct: true });
+    await expect(page.getByText('Your kit · 2 items')).toBeVisible();
+    await expect(page.getByText('One suggested product is currently unavailable and was removed.')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Travel Bottle' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Add kit & checkout' })).toBeEnabled();
+});
+
+test('rapid repeated clicks send only one cart mutation', async ({ page }) => {
+    const state = await setup(page);
+    const button = page.getByRole('button', { name: 'Add kit & checkout' });
+    await expect(button).toBeEnabled();
+    await button.evaluate(element => { element.click(); element.click(); });
+    await expect(page.getByRole('heading', { name: 'Test checkout reached' })).toBeVisible();
+    expect(state.additions).toHaveLength(1);
+});
+
+test('a changed price requires a second explicit click', async ({ page }) => {
+    const state = await setup(page, { changePrice: true });
+    await page.getByRole('button', { name: 'Add kit & checkout' }).click();
+    await expect(page.getByRole('alert')).toContainText('Prices have changed');
+    await expect(page.getByText('Subtotal: $47.97 USD')).toBeVisible();
+    expect(state.additions).toHaveLength(0);
+    await page.getByRole('button', { name: 'Add kit & checkout' }).click();
+    await expect(page.getByRole('heading', { name: 'Test checkout reached' })).toBeVisible();
+});
+
+test('user messages cannot create cart action cards', async ({ page }) => {
+    await setup(page, { sender: 'INPUT' });
+    await expect(page.getByRole('link', { name: 'Choose options & checkout' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Your kit' })).toHaveCount(0);
+});
+
+test('mobile kit card remains usable', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setup(page);
+    await expect(page.getByText('Subtotal: $46.97 USD')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add kit & checkout' })).toHaveCSS('color', 'rgb(255, 255, 255)');
+    const card = page.getByRole('region', { name: 'Your kit' });
+    const box = await card.boundingBox();
+    expect(box.width).toBeLessThan(390);
+    await page.getByRole('button', { name: 'Add kit & checkout' }).scrollIntoViewIfNeeded();
+    await expect(page.getByRole('button', { name: 'Add kit & checkout' })).toBeInViewport();
+});
+
+for (const cartEnabled of [true, false]) {
+    test(`chat request advertises cart support only when enabled (${cartEnabled})`, async ({ page }) => {
+        const state = await setup(page, { cartEnabled });
+        await page.getByPlaceholder('Type your message...').fill('Build a travel kit');
+        await page.getByPlaceholder('Type your message...').press('Enter');
+        await expect(page.getByText('Received your request.')).toBeVisible();
+        expect(state.chatRequests).toHaveLength(1);
+        expect(state.chatRequests[0].capabilities).toEqual(cartEnabled ? { shopifyCart: { storeDomain: 'shop.example' } } : undefined);
+    });
+}

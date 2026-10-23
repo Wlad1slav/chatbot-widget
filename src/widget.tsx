@@ -62,6 +62,18 @@ export type WidgetPosition = {
 
 export type MessageInputPosition = "bottom" | "top";
 
+export type ProactiveEngagementConfig = {
+  enabled?: boolean;
+  idleMs?: number;
+  highIntentIdleMs?: number;
+  cooldownMs?: number;
+  maxPromptsPerSession?: number;
+  message?: string;
+  highIntentMessage?: string;
+  highIntentPaths?: string[];
+  highIntentSelectors?: string[];
+};
+
 export type ChatbotWidgetProps = {
   shopifyCart?: ShopifyCartConfig;
   theme?: ThemeInput,
@@ -70,6 +82,7 @@ export type ChatbotWidgetProps = {
   openTriggerId?: string,
   position?: WidgetPosition,
   messageInputPosition?: MessageInputPosition;
+  proactiveEngagement?: ProactiveEngagementConfig;
 
   // Function to execute depending on the page the user is on
   // Context contains all methods for working with the widget context
@@ -86,6 +99,10 @@ export type ChatbotWidgetProps = {
   title?: string;
   imageUrl?: string;
   imageWidth?: string;
+  launcherImageUrl?: string;
+  launcherImageAlt?: string;
+  launcherLabel?: string;
+  launcherPulse?: boolean;
 }
 
 const PRESET_LAYOUTS: Record<WidgetPositionPreset, {
@@ -141,6 +158,35 @@ const PRESET_LAYOUTS: Record<WidgetPositionPreset, {
 };
 
 const DEFAULT_POSITION_PRESET: WidgetPositionPreset = "bottom-right";
+const DEFAULT_HIGH_INTENT_PATHS = ["/cart", "/checkout", "/checkouts"];
+const DEFAULT_HIGH_INTENT_SELECTORS = [
+  'form[action*="/cart"] [name="checkout"]',
+  'a[href*="/checkout"]',
+  '.shopify-payment-button'
+];
+const PROACTIVE_STORAGE_KEY_PREFIX = "chatbot-widget-proactive:";
+
+type ProactiveStorageState = { count: number; lastShownAt: number };
+
+const readProactiveState = (key: string): ProactiveStorageState => {
+  try {
+    const parsed = JSON.parse(window.sessionStorage.getItem(key) ?? "null") as Partial<ProactiveStorageState> | null;
+    return {
+      count: Number.isInteger(parsed?.count) && Number(parsed?.count) >= 0 ? Number(parsed?.count) : 0,
+      lastShownAt: Number.isFinite(parsed?.lastShownAt) ? Number(parsed?.lastShownAt) : 0
+    };
+  } catch {
+    return { count: 0, lastShownAt: 0 };
+  }
+};
+
+const writeProactiveState = (key: string, state: ProactiveStorageState) => {
+  try {
+    window.sessionStorage.setItem(key, JSON.stringify(state));
+  } catch {
+    // sessionStorage may be unavailable in private or embedded browsing modes.
+  }
+};
 
 const mapApiMessage = (message: PublicChatApiMessage): Message => ({
   content: message.text,
@@ -165,6 +211,7 @@ export default function ChatbotWidget({
   openTriggerId,
   position,
   messageInputPosition = "bottom",
+  proactiveEngagement,
   greeting,
   pageContext,
   chatPrompts = [],
@@ -172,6 +219,10 @@ export default function ChatbotWidget({
   title = 'AI Assistant',
   imageUrl,
   imageWidth,
+  launcherImageUrl,
+  launcherImageAlt = 'Open chat with our assistant',
+  launcherLabel,
+  launcherPulse = false,
   greetingOutside = false
 }: ChatbotWidgetProps) {
   const greetingMsg = useMemo<Message[]>(
@@ -188,6 +239,7 @@ export default function ChatbotWidget({
   const messagesContainerRef = useRef<HTMLDivElement>(null)
   const [prompts, setPrompts] = useState<string[]>(chatPrompts)
   const [displayNotify, setDisplayNotify] = useState(notificationBadge)
+  const [pendingProactiveMessage, setPendingProactiveMessage] = useState<string>()
   const normalizedOpenTriggerId = openTriggerId?.trim()
   const shouldRenderDefaultOpenButton = !normalizedOpenTriggerId
   const [triggerWindowInlineStyle, setTriggerWindowInlineStyle] = useState<React.CSSProperties>()
@@ -379,9 +431,90 @@ export default function ChatbotWidget({
         })
         .catch(error => {
           console.error("Failed to load chat history", error);
-        });
+        })
+        .finally(() => setIsDialogLoaded(true));
     }
   }, [apiBaseUrl, greetingMsg, isDialogLoaded, isOpen]);
+
+  useEffect(() => {
+    if (!pendingProactiveMessage || !isDialogLoaded) return;
+
+    setMessages(previous => previous.some(message => message.sender === 'bot' && message.content === pendingProactiveMessage)
+      ? previous
+      : [...previous, { content: pendingProactiveMessage, sender: 'bot' }]);
+    setPendingProactiveMessage(undefined);
+  }, [isDialogLoaded, pendingProactiveMessage]);
+
+  useEffect(() => {
+    const proactiveConfig = proactiveEngagement;
+    if (!proactiveConfig?.enabled || isOpen) return;
+
+    const configuredPaths = proactiveConfig.highIntentPaths ?? DEFAULT_HIGH_INTENT_PATHS;
+    const configuredSelectors = proactiveConfig.highIntentSelectors ?? DEFAULT_HIGH_INTENT_SELECTORS;
+    const isHighIntent = () => {
+      const currentPath = window.location.pathname.toLowerCase();
+      const isHighIntentPath = configuredPaths.some(path => {
+        const normalizedPath = path.trim().toLowerCase();
+        return normalizedPath.length > 0 && (currentPath === normalizedPath || currentPath.startsWith(`${normalizedPath}/`));
+      });
+      const hasHighIntentControl = configuredSelectors.some(selector => {
+        try { return Boolean(document.querySelector(selector)); }
+        catch { return false; }
+      });
+      return isHighIntentPath || hasHighIntentControl;
+    };
+    const cooldownMs = Math.max(0, proactiveConfig.cooldownMs ?? 10 * 60_000);
+    const maxPrompts = Math.max(1, proactiveConfig.maxPromptsPerSession ?? 1);
+    const storageKey = `${PROACTIVE_STORAGE_KEY_PREFIX}${apiBaseUrl}`;
+    let timer: number | undefined;
+
+    const schedule = () => {
+      window.clearTimeout(timer);
+      const state = readProactiveState(storageKey);
+      if (state.count >= maxPrompts) return;
+      const highIntent = isHighIntent();
+      const idleMs = Math.max(1_000, highIntent
+        ? proactiveConfig.highIntentIdleMs ?? 12_000
+        : proactiveConfig.idleMs ?? 30_000);
+      const cooldownRemaining = Math.max(0, state.lastShownAt + cooldownMs - Date.now());
+      timer = window.setTimeout(() => {
+        if (document.hidden) {
+          schedule();
+          return;
+        }
+
+        const latestState = readProactiveState(storageKey);
+        if (latestState.count >= maxPrompts || Date.now() < latestState.lastShownAt + cooldownMs) {
+          schedule();
+          return;
+        }
+
+        const message = isHighIntent()
+          ? proactiveConfig.highIntentMessage ?? "Still deciding? Tell me what matters most and I’ll help you choose the right option."
+          : proactiveConfig.message ?? "Need a hand? Tell me what you’re looking for and I’ll narrow down the best options for you.";
+        writeProactiveState(storageKey, { count: latestState.count + 1, lastShownAt: Date.now() });
+        setPendingProactiveMessage(message);
+        setIsOpen(true);
+      }, Math.max(idleMs, cooldownRemaining));
+    };
+
+    const activityEvents: Array<keyof WindowEventMap> = ['pointerdown', 'keydown', 'scroll', 'touchstart'];
+    activityEvents.forEach(eventName => window.addEventListener(eventName, schedule, { passive: true }));
+    let highIntentObserved = isHighIntent();
+    const checkoutControlObserver = new MutationObserver(() => {
+      const nextHighIntent = isHighIntent();
+      if (nextHighIntent && !highIntentObserved) schedule();
+      highIntentObserved = nextHighIntent;
+    });
+    checkoutControlObserver.observe(document.body, { childList: true, subtree: true });
+    schedule();
+
+    return () => {
+      window.clearTimeout(timer);
+      checkoutControlObserver.disconnect();
+      activityEvents.forEach(eventName => window.removeEventListener(eventName, schedule));
+    };
+  }, [apiBaseUrl, isOpen, proactiveEngagement]);
 
   // exec additional actions with the context
   useEffect(() => {
@@ -551,8 +684,15 @@ export default function ChatbotWidget({
       )}
 
       {/* Chat Button */}
-      {shouldRenderDefaultOpenButton && (
-        <ChatbotOpenButton isOpen={isOpen} setIsOpen={setIsOpen} />
+      {shouldRenderDefaultOpenButton && !(isOpen && effectivePositionMode === 'preset' && resolvedPreset === 'center') && (
+        <ChatbotOpenButton
+          isOpen={isOpen}
+          setIsOpen={setIsOpen}
+          imageUrl={launcherImageUrl}
+          imageAlt={launcherImageAlt}
+          label={launcherLabel}
+          pulse={launcherPulse}
+        />
       )}
 
       {(shouldRenderDefaultOpenButton && !isOpen && displayNotify && !greetingOutside) && (<NotificationBadge />)}

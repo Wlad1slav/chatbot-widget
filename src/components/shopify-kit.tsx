@@ -1,5 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
-import { addKitToCart, loadKit, shopifyRoot, type KitProduct } from '../utils/shopify-kit';
+import { addKitToCart, loadKit, shopifyRoot, type KitProduct, type KitVariant } from '../utils/shopify-kit';
+
+const findVariantForOption = (
+    product: KitProduct,
+    currentVariant: KitVariant,
+    optionIndex: number,
+    value: string
+): KitVariant | undefined => {
+    const desiredOptions = currentVariant.options.map((option, index) => index === optionIndex ? value : option);
+    return product.variants.find(variant => variant.available && variant.options.every((option, index) => option === desiredOptions[index]))
+        ?? product.variants.find(variant => variant.available && variant.options[optionIndex] === value);
+};
+
+const isOptionValueAvailable = (
+    product: KitProduct,
+    optionIndex: number,
+    value: string
+) => product.variants.some(variant => variant.available && variant.options[optionIndex] === value);
 
 export default function ShopifyKit({ handles }: { handles: string[] }) {
     const [products, setProducts] = useState<KitProduct[]>([]);
@@ -65,29 +82,56 @@ export default function ShopifyKit({ handles }: { handles: string[] }) {
         }
     };
 
-    return <section className="ai-chatbot__kit" aria-label="Your kit" aria-busy={loading || busy}>
-        <strong>Your kit{!loading ? ` · ${products.length} ${products.length === 1 ? 'item' : 'items'}` : ''}</strong>
+    return <section className="ai-chatbot__kit" aria-label="Recommended products" aria-busy={loading || busy}>
+        <strong>{products.length === 1 ? 'Recommended item' : 'Your selection'}{!loading ? `: ${products.length} ${products.length === 1 ? 'item' : 'items'}` : ''}</strong>
         {loading && <p role="status">Checking current prices and availability…</p>}
         {!loading && unavailableCount > 0 && <p className="ai-chatbot__kit-warning" role="status">
             {unavailableCount === 1 ? 'One suggested product is currently unavailable and was removed.' : `${unavailableCount} suggested products are currently unavailable and were removed.`}
         </p>}
-        {!loading && products.map((product, index) => <div className="ai-chatbot__kit-product" key={product.handle}>
-            <a href={`${shopifyRoot()}products/${product.handle}`}>{product.title}</a>
-            <label>
-                <select aria-label={`${product.title} option`} value={selected[product.handle]} disabled={busy || attempted}
-                    onChange={event => setSelected(prev => ({ ...prev, [product.handle]: Number(event.target.value) }))}>
-                    {product.variants.map(variant => <option key={variant.id} value={variant.id} disabled={!variant.available}>
-                        {variant.title}{!variant.available ? ' — Sold out' : ''}
-                    </option>)}
-                </select>
-            </label>
-            <span>{variants[index] && money(variants[index]!.price)}</span>
+        {!loading && products.map((product, index) => <div className={`ai-chatbot__kit-product ${product.image ? 'ai-chatbot__kit-product--with-image' : ''}`} key={product.handle}>
+            {product.image && <img className="ai-chatbot__kit-image" src={product.image} alt="" loading="lazy" />}
+            <div className="ai-chatbot__kit-product-details">
+                <div className="ai-chatbot__kit-product-heading">
+                    <a className="ai-chatbot__kit-product-title" href={`${shopifyRoot()}products/${product.handle}`}>{product.title}</a>
+                    <span className="ai-chatbot__kit-price">{variants[index] && money(variants[index]!.price)}</span>
+                </div>
+                {product.options.length > 0 && variants[index]
+                    ? <div className="ai-chatbot__kit-options">
+                        {product.options.map((option, optionIndex) => <label key={`${product.handle}-${option.name}`}>
+                            <span>{option.name}</span>
+                            <select
+                                aria-label={`${product.title} ${option.name}`}
+                                value={variants[index]!.options[optionIndex]}
+                                disabled={busy || attempted}
+                                onChange={event => {
+                                    const nextVariant = findVariantForOption(product, variants[index]!, optionIndex, event.target.value);
+                                    if (nextVariant) setSelected(prev => ({ ...prev, [product.handle]: nextVariant.id }));
+                                }}
+                            >
+                                {option.values.map(value => <option
+                                    key={value}
+                                    value={value}
+                                    disabled={!isOptionValueAvailable(product, optionIndex, value)}
+                                >{value}</option>)}
+                            </select>
+                        </label>)}
+                    </div>
+                    : <label className="ai-chatbot__kit-variant">
+                        <span>Option</span>
+                        <select aria-label={`${product.title} option`} value={selected[product.handle]} disabled={busy || attempted}
+                            onChange={event => setSelected(prev => ({ ...prev, [product.handle]: Number(event.target.value) }))}>
+                            {product.variants.map(variant => <option key={variant.id} value={variant.id} disabled={!variant.available}>
+                                {variant.title}{!variant.available ? ' (sold out)' : ''}
+                            </option>)}
+                        </select>
+                    </label>}
+            </div>
         </div>)}
         {!loading && currency && products.length > 0 && <>
             <p><strong>Subtotal: {money(variants.reduce((sum, variant) => sum + (variant?.price ?? 0), 0))} {currency}</strong></p>
             <p className="ai-chatbot__kit-note">Shipping, taxes and any eligible discounts are calculated at checkout.</p>
             <button type="button" className="ai-chatbot__kit-checkout" disabled={!ready || busy || attempted} onClick={checkout}>
-                {busy ? 'Preparing your checkout…' : attempted ? 'Review your cart to continue' : 'Add kit & checkout'}
+                {busy ? 'Preparing your checkout…' : attempted ? 'Review your cart to continue' : products.length === 1 ? 'Add item & checkout' : 'Add selection & checkout'}
             </button>
         </>}
         {error && <p role="alert">{error}</p>}

@@ -15,6 +15,7 @@ export type ThemeTokens = {
     headerTitleColor: string;
     headerSubtitleColor: string;
     headerLogoBackground: string;
+    headerLogoBorder: string;
     headerLogoColor: string;
     closeButtonColor: string;
     closeButtonHoverBackground: string;

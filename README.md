@@ -17,9 +17,11 @@ Last update: **April 3, 2026**.
 - [buzzcrafts.art](https://buzzcrafts.art/) - Gift store centered on anniversary gifts by year and milestone-based present ideas.
 
 ## Features
-- [x] Shopify kit cards: current variants and prices, one-click addition to the existing cart, then checkout.
+- [x] Shopify shopping cards: current images, separate option controls (size, color, etc.), prices, one-click addition to the existing cart, then checkout.
+- [x] Proactive engagement after inactivity, with faster high-intent cart/checkout triggers, session limits and cooldowns.
+- [x] Branded launcher with optional image, label and attention pulse.
 - [x] Token-based theming (`theme` presets + `themeTokens` overrides + CSS variables).
-- [x] Animated popup window – the chat window is anchored to the bottom-right corner and opens/collapses with smooth animation.
+- [x] Animated popup window with preset, coordinate-based or trigger-relative placement.
 - [x] Open button + message badge
 - [x] External open trigger by element `id`
 - [x] Flexible widget positioning (screen presets, fixed coordinates, or near trigger)
@@ -37,7 +39,7 @@ Last update: **April 3, 2026**.
 
 ## Required API
 
-### Shopify kit cards (0.1.9+)
+### Shopify shopping cards (0.1.9+; option controls in 0.2.0+)
 
 Enable cards in the normal mount configuration:
 
@@ -47,7 +49,7 @@ shopifyCart: { storeDomain: 'shop.example' }
 
 The widget sends `capabilities.shopifyCart` with chat messages. The chatbot API validates the domain against the agent's allowed domains and adds generic shopping-card instructions. Product tools must return product URLs; the model selects handles from those results. No store-specific script, prompt installation, or activation step is required.
 
-Cards load current options, availability and prices from the current Shopify storefront. Fully sold-out products are omitted; if availability changes after the recommendation, the card updates before allowing checkout. Clicking **Add kit & checkout** adds the selected variants in one request, preserves existing cart items, verifies the result and opens checkout. Product recommendations alone do not change the cart. Clients without `shopifyCart` keep the normal text interface.
+Cards load current images, option dimensions, availability and prices from the current Shopify storefront. Fully sold-out products are omitted; if availability changes after the recommendation, the card updates before allowing checkout. Clicking the confirmation button adds the selected variants in one request, preserves existing cart items, verifies the result and opens checkout. Product recommendations alone do not change the cart. Clients without `shopifyCart` keep the normal text interface.
 
 Publish normally with `npm publish` (or `npm run deploy`); `prepublishOnly` type-checks and builds the package. Set the published version in the theme's CDN URL and deploy the updated chatbot API.
 
@@ -164,9 +166,23 @@ Thank you for reaching out! 💬`
             },
             messageInputPosition: 'top', // optional: top input + bottom header + newest messages on top
 
+            proactiveEngagement: {
+                enabled: true,
+                idleMs: 30000,
+                highIntentIdleMs: 12000,
+                cooldownMs: 600000,
+                maxPromptsPerSession: 2,
+                message: 'Need a hand choosing?',
+                highIntentMessage: 'Still deciding? I can help you choose before checkout.'
+            },
+
             title: 'Bsign Assistant',
             imageUrl: 'https://cdn.shopify.com/s/files/1/0248/8198/7665/files/chatbot-logo.png?v=1750682293',
             imageWidth: '120px',
+            launcherImageUrl: 'https://cdn.shopify.com/s/files/1/0248/8198/7665/files/chatbot-logo.png?v=1750682293',
+            launcherImageAlt: 'Open the shopping assistant',
+            launcherLabel: 'Ask us',
+            launcherPulse: true,
 
             // Modify the chat states depending on the user's URL
             pageContext: {
@@ -191,6 +207,12 @@ Thank you for reaching out! 💬`
     </script>
 </body>
 ```
+
+### Proactive engagement
+
+When enabled, the widget resets its inactivity timer on pointer, keyboard, scroll and touch activity. High-intent pages (`/cart`, `/checkout`, `/checkouts`) and visible checkout controls use `highIntentIdleMs`; all other storefront pages use `idleMs`. A session-scoped counter and cooldown prevent repeated popups.
+
+Shopify does not load theme JavaScript inside the hosted checkout. The high-intent trigger therefore works on cart pages and wherever checkout controls are rendered by the theme. Showing the widget inside the hosted checkout itself requires a Shopify Checkout UI extension.
 
 ### Style isolation (default)
 
@@ -309,6 +331,7 @@ theme: {
   preset: 'boring',
   tokens: {
     headerBackground: 'linear-gradient(90deg, #1f2937, #111827)',
+    headerLogoBorder: '3px solid #ffffff',
     botMessageBackground: '#111827',
     botMessageTextColor: '#ffffff',
     openButtonBackground: '#111827',

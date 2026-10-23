@@ -1,6 +1,20 @@
 export type ShopifyCartConfig = { storeDomain: string };
-export type KitVariant = { id: number; title: string; price: number; available: boolean };
-export type KitProduct = { title: string; handle: string; variants: KitVariant[] };
+export type KitProductOption = { name: string; position: number; values: string[] };
+export type KitVariant = {
+    id: number;
+    title: string;
+    price: number;
+    available: boolean;
+    options: string[];
+    image?: string;
+};
+export type KitProduct = {
+    title: string;
+    handle: string;
+    image?: string;
+    options: KitProductOption[];
+    variants: KitVariant[];
+};
 export type KitItem = { id: number; quantity: number };
 type Cart = { currency: string; items: { variant_id: number; quantity: number }[] };
 
@@ -32,6 +46,74 @@ async function readJson(path: string, signal?: AbortSignal) {
 
 export type LoadedKit = { products: KitProduct[]; currency: string; unavailableCount: number };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+    Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
+const readImageUrl = (value: unknown): string | undefined => {
+    if (typeof value === 'string' && /^(?:https?:)?\/\//.test(value)) return value;
+    if (isRecord(value) && typeof value.src === 'string' && /^(?:https?:)?\/\//.test(value.src)) return value.src;
+    return undefined;
+};
+
+const normalizeProduct = (value: unknown, expectedHandle: string): KitProduct | undefined => {
+    if (!isRecord(value) || value.handle !== expectedHandle || typeof value.title !== 'string' || !Array.isArray(value.variants)) return undefined;
+
+    const rawOptions = Array.isArray(value.options) ? value.options : [];
+    const optionNames = rawOptions.flatMap((option, index) => {
+        if (typeof option === 'string' && option.trim()) return [option.trim()];
+        if (isRecord(option) && typeof option.name === 'string' && option.name.trim()) return [option.name.trim()];
+        return [`Option ${index + 1}`];
+    });
+
+    const variants: KitVariant[] = [];
+    for (const rawVariant of value.variants) {
+        if (!isRecord(rawVariant) || !Number.isSafeInteger(rawVariant.id) || Number(rawVariant.id) <= 0 ||
+            !Number.isSafeInteger(rawVariant.price) || Number(rawVariant.price) < 0 || typeof rawVariant.available !== 'boolean' ||
+            typeof rawVariant.title !== 'string') return undefined;
+
+        const explicitOptions = Array.isArray(rawVariant.options)
+            ? rawVariant.options.filter((option): option is string => typeof option === 'string')
+            : [];
+        const positionalOptions = [rawVariant.option1, rawVariant.option2, rawVariant.option3]
+            .slice(0, optionNames.length)
+            .filter((option): option is string => typeof option === 'string');
+        const options = explicitOptions.length === optionNames.length
+            ? explicitOptions
+            : positionalOptions.length === optionNames.length
+                ? positionalOptions
+                : [];
+
+        variants.push({
+            id: Number(rawVariant.id),
+            title: rawVariant.title,
+            price: Number(rawVariant.price),
+            available: rawVariant.available,
+            options,
+            image: readImageUrl(rawVariant.featured_image)
+        });
+    }
+
+    if (!variants.length) return undefined;
+
+    const options: KitProductOption[] = optionNames.flatMap((name, optionIndex) => {
+        if (!variants.every(variant => variant.options.length === optionNames.length)) return [];
+        const configuredOption = rawOptions[optionIndex];
+        const configuredValues = isRecord(configuredOption) && Array.isArray(configuredOption.values)
+            ? configuredOption.values.filter((option): option is string => typeof option === 'string')
+            : [];
+        const values = [...new Set([
+            ...configuredValues,
+            ...variants.map(variant => variant.options[optionIndex]).filter(Boolean)
+        ])];
+        return values.length ? [{ name, position: optionIndex + 1, values }] : [];
+    });
+
+    const image = readImageUrl(value.featured_image) ??
+        (Array.isArray(value.images) ? value.images.map(readImageUrl).find(Boolean) : undefined);
+
+    return { title: value.title, handle: expectedHandle, image, options, variants };
+};
+
 export async function loadKit(handles: string[], signal?: AbortSignal): Promise<LoadedKit> {
     const root = shopifyRoot();
     const cart = await readJson(`${root}cart.js`, signal);
@@ -44,14 +126,12 @@ export async function loadKit(handles: string[], signal?: AbortSignal): Promise<
             unavailableCount++;
             continue;
         }
-        const product = response.value;
-        const valid = product.handle === handles[index] && typeof product.title === 'string' && Array.isArray(product.variants) && product.variants.length &&
-            product.variants.every((v: KitVariant) => Number.isSafeInteger(v.id) && v.id > 0 && Number.isSafeInteger(v.price) && v.price >= 0 && typeof v.available === 'boolean' && typeof v.title === 'string');
-        if (!valid || !product.variants.some((variant: KitVariant) => variant.available)) {
+        const product = normalizeProduct(response.value, handles[index]);
+        if (!product || !product.variants.some(variant => variant.available)) {
             unavailableCount++;
             continue;
         }
-        products.push(product as KitProduct);
+        products.push(product);
     }
     return { products, currency: cart.currency, unavailableCount };
 }

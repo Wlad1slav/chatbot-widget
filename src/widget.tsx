@@ -13,9 +13,10 @@ import ChatbotInput from "./components/chatbot-input"
 import ChatbotOpenButton from "./components/chatbot-open-btn"
 import { sleep } from "./utils/helpers"
 import ChatbotPrompt from "./components/chatbot-prompt"
-import { getDialog, sendMessageToBot, type PublicChatApiMessage } from "./utils/api"
+import { getDialog, sendMessageToBot, type PublicChatApiMessage, type StorefrontContext } from "./utils/api"
 import { useFbIosWebviewClass } from "./hooks/useFbIosWebviewClass"
 import type { ShopifyCartConfig } from './utils/shopify-kit'
+import ProactiveNotification from "./components/proactive-notification"
 
 export type WidgetContext = {
   open: {
@@ -66,10 +67,12 @@ export type ProactiveEngagementConfig = {
   enabled?: boolean;
   idleMs?: number;
   highIntentIdleMs?: number;
+  productIdleMs?: number;
   cooldownMs?: number;
   maxPromptsPerSession?: number;
   message?: string;
   highIntentMessage?: string;
+  productMessage?: string;
   highIntentPaths?: string[];
   highIntentSelectors?: string[];
 };
@@ -83,6 +86,7 @@ export type ChatbotWidgetProps = {
   position?: WidgetPosition,
   messageInputPosition?: MessageInputPosition;
   proactiveEngagement?: ProactiveEngagementConfig;
+  storefrontContext?: StorefrontContext;
 
   // Function to execute depending on the page the user is on
   // Context contains all methods for working with the widget context
@@ -164,7 +168,7 @@ const DEFAULT_HIGH_INTENT_SELECTORS = [
   'a[href*="/checkout"]',
   '.shopify-payment-button'
 ];
-const PROACTIVE_STORAGE_KEY_PREFIX = "chatbot-widget-proactive:";
+const PROACTIVE_STORAGE_KEY_PREFIX = "chatbot-widget-proactive:v2:";
 
 type ProactiveStorageState = { count: number; lastShownAt: number };
 
@@ -212,6 +216,7 @@ export default function ChatbotWidget({
   position,
   messageInputPosition = "bottom",
   proactiveEngagement,
+  storefrontContext,
   greeting,
   pageContext,
   chatPrompts = [],
@@ -239,7 +244,7 @@ export default function ChatbotWidget({
   const messagesContainerRef = useRef<HTMLDivElement>(null)
   const [prompts, setPrompts] = useState<string[]>(chatPrompts)
   const [displayNotify, setDisplayNotify] = useState(notificationBadge)
-  const [pendingProactiveMessage, setPendingProactiveMessage] = useState<string>()
+  const [proactiveNotice, setProactiveNotice] = useState<string>()
   const normalizedOpenTriggerId = openTriggerId?.trim()
   const shouldRenderDefaultOpenButton = !normalizedOpenTriggerId
   const [triggerWindowInlineStyle, setTriggerWindowInlineStyle] = useState<React.CSSProperties>()
@@ -437,17 +442,8 @@ export default function ChatbotWidget({
   }, [apiBaseUrl, greetingMsg, isDialogLoaded, isOpen]);
 
   useEffect(() => {
-    if (!pendingProactiveMessage || !isDialogLoaded) return;
-
-    setMessages(previous => previous.some(message => message.sender === 'bot' && message.content === pendingProactiveMessage)
-      ? previous
-      : [...previous, { content: pendingProactiveMessage, sender: 'bot' }]);
-    setPendingProactiveMessage(undefined);
-  }, [isDialogLoaded, pendingProactiveMessage]);
-
-  useEffect(() => {
     const proactiveConfig = proactiveEngagement;
-    if (!proactiveConfig?.enabled || isOpen) return;
+    if (!proactiveConfig?.enabled || isOpen || !shouldRenderDefaultOpenButton) return;
 
     const configuredPaths = proactiveConfig.highIntentPaths ?? DEFAULT_HIGH_INTENT_PATHS;
     const configuredSelectors = proactiveConfig.highIntentSelectors ?? DEFAULT_HIGH_INTENT_SELECTORS;
@@ -463,19 +459,24 @@ export default function ChatbotWidget({
       });
       return isHighIntentPath || hasHighIntentControl;
     };
+    const isProductPage = storefrontContext?.pageType?.toLowerCase() === "product" && Boolean(storefrontContext.product);
     const cooldownMs = Math.max(0, proactiveConfig.cooldownMs ?? 10 * 60_000);
     const maxPrompts = Math.max(1, proactiveConfig.maxPromptsPerSession ?? 1);
-    const storageKey = `${PROACTIVE_STORAGE_KEY_PREFIX}${apiBaseUrl}`;
+    const getEngagementKind = () => isProductPage ? "product" : isHighIntent() ? "high-intent" : "general";
+    const getStorageKey = (kind: string) => `${PROACTIVE_STORAGE_KEY_PREFIX}${apiBaseUrl}:${kind}`;
     let timer: number | undefined;
 
     const schedule = () => {
       window.clearTimeout(timer);
+      const engagementKind = getEngagementKind();
+      const storageKey = getStorageKey(engagementKind);
       const state = readProactiveState(storageKey);
       if (state.count >= maxPrompts) return;
-      const highIntent = isHighIntent();
-      const idleMs = Math.max(1_000, highIntent
-        ? proactiveConfig.highIntentIdleMs ?? 12_000
-        : proactiveConfig.idleMs ?? 30_000);
+      const idleMs = Math.max(1_000, engagementKind === "product"
+        ? proactiveConfig.productIdleMs ?? proactiveConfig.idleMs ?? 30_000
+        : engagementKind === "high-intent"
+          ? proactiveConfig.highIntentIdleMs ?? 12_000
+          : proactiveConfig.idleMs ?? 30_000);
       const cooldownRemaining = Math.max(0, state.lastShownAt + cooldownMs - Date.now());
       timer = window.setTimeout(() => {
         if (document.hidden) {
@@ -483,23 +484,35 @@ export default function ChatbotWidget({
           return;
         }
 
-        const latestState = readProactiveState(storageKey);
+        const latestKind = getEngagementKind();
+        const latestStorageKey = getStorageKey(latestKind);
+        const latestState = readProactiveState(latestStorageKey);
         if (latestState.count >= maxPrompts || Date.now() < latestState.lastShownAt + cooldownMs) {
           schedule();
           return;
         }
 
-        const message = isHighIntent()
-          ? proactiveConfig.highIntentMessage ?? "Still deciding? Tell me what matters most and I’ll help you choose the right option."
-          : proactiveConfig.message ?? "Need a hand? Tell me what you’re looking for and I’ll narrow down the best options for you.";
-        writeProactiveState(storageKey, { count: latestState.count + 1, lastShownAt: Date.now() });
-        setPendingProactiveMessage(message);
-        setIsOpen(true);
+        const message = latestKind === "product"
+          ? proactiveConfig.productMessage ?? "Questions about this product? Ask me."
+          : latestKind === "high-intent"
+            ? proactiveConfig.highIntentMessage ?? "Still deciding? I can help you choose."
+            : proactiveConfig.message ?? "Need a hand choosing? Ask me.";
+        writeProactiveState(latestStorageKey, { count: latestState.count + 1, lastShownAt: Date.now() });
+        setProactiveNotice(message);
       }, Math.max(idleMs, cooldownRemaining));
     };
 
     const activityEvents: Array<keyof WindowEventMap> = ['pointerdown', 'keydown', 'scroll', 'touchstart'];
-    activityEvents.forEach(eventName => window.addEventListener(eventName, schedule, { passive: true }));
+    const handleActivity = (event: Event) => {
+      const isProactiveNoticeInteraction = event.composedPath().some(target => (
+        target instanceof Element && target.classList.contains('ai-chatbot__proactive-notice-button')
+      ));
+      if (isProactiveNoticeInteraction) return;
+
+      setProactiveNotice(undefined);
+      schedule();
+    };
+    activityEvents.forEach(eventName => window.addEventListener(eventName, handleActivity, { passive: true }));
     let highIntentObserved = isHighIntent();
     const checkoutControlObserver = new MutationObserver(() => {
       const nextHighIntent = isHighIntent();
@@ -512,9 +525,9 @@ export default function ChatbotWidget({
     return () => {
       window.clearTimeout(timer);
       checkoutControlObserver.disconnect();
-      activityEvents.forEach(eventName => window.removeEventListener(eventName, schedule));
+      activityEvents.forEach(eventName => window.removeEventListener(eventName, handleActivity));
     };
-  }, [apiBaseUrl, isOpen, proactiveEngagement]);
+  }, [apiBaseUrl, isOpen, proactiveEngagement, shouldRenderDefaultOpenButton, storefrontContext]);
 
   // exec additional actions with the context
   useEffect(() => {
@@ -533,8 +546,9 @@ export default function ChatbotWidget({
   }, [pageContext]);
 
   useEffect(() => {
-    if (isOpen && displayNotify) {
-      setDisplayNotify(false)
+    if (isOpen) {
+      setProactiveNotice(undefined)
+      if (displayNotify) setDisplayNotify(false)
     }
   }, [displayNotify, isOpen])
 
@@ -565,7 +579,7 @@ export default function ChatbotWidget({
     setIsTyping(true)
 
     try {
-      const answer = await sendMessageToBot(input, { apiBaseUrl, shopifyCart })
+      const answer = await sendMessageToBot(input, { apiBaseUrl, shopifyCart, storefrontContext })
 
       const botResponse: Message = {
         content: answer,
@@ -683,6 +697,17 @@ export default function ChatbotWidget({
         </div>
       )}
 
+      {(shouldRenderDefaultOpenButton && !isOpen && proactiveNotice) && (
+        <ProactiveNotification
+          message={proactiveNotice}
+          placement={resolvedPreset.startsWith("top") ? "below" : "above"}
+          onOpen={() => {
+            setProactiveNotice(undefined);
+            setIsOpen(true);
+          }}
+        />
+      )}
+
       {/* Chat Button */}
       {shouldRenderDefaultOpenButton && !(isOpen && effectivePositionMode === 'preset' && resolvedPreset === 'center') && (
         <ChatbotOpenButton
@@ -695,7 +720,7 @@ export default function ChatbotWidget({
         />
       )}
 
-      {(shouldRenderDefaultOpenButton && !isOpen && displayNotify && !greetingOutside) && (<NotificationBadge />)}
+      {(shouldRenderDefaultOpenButton && !isOpen && displayNotify && !greetingOutside && !proactiveNotice) && (<NotificationBadge />)}
     </div>
   )
 }

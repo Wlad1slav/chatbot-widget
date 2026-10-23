@@ -9,13 +9,14 @@ const products = [
     { handle: handles[2], title: 'Travel Mat', options: [{ name: 'Color', values: ['Green', 'Black'] }], variants: [{ id: 301, title: 'Green', price: 1199, available: true, options: ['Green'] }, { id: 302, title: 'Black', price: 1199, available: true, options: ['Black'] }] }
 ];
 
-async function setup(page, { failAdd = false, changePrice = false, soldOutProduct = false, sender = 'OUTPUT', cartEnabled = true, useDefaultLauncher = false, proactive = false, open = true } = {}) {
+async function setup(page, { failAdd = false, changePrice = false, soldOutProduct = false, sender = 'OUTPUT', cartEnabled = true, useDefaultLauncher = false, proactive = false, productPage = false, open = true } = {}) {
     const state = { chatRequests: [], additions: [], checkout: false, cart: [{ variant_id: 999, quantity: 2 }, { variant_id: 101, quantity: 1 }] };
     const reads = {};
+    const pagePath = productPage ? '/products/travel-bottle' : '/';
     await page.route('http://shop.example/**', async route => {
         const url = new URL(route.request().url());
         const json = data => route.fulfill({ json: data });
-        if (url.pathname === '/') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="background:#f4f2eb;font-family:Arial;padding:40px"><h1>Shopify kit test</h1><p>Isolated test storefront. Products and cart responses are fixtures; no order is placed.</p><button id="open-chat">Open shopping assistant</button><div id="chatbot"></div><script src="/widget.js"></script><script>window.Shopify={routes:{root:'/en/'}};ChatbotWidget.mountChatbotWidget('#chatbot',{apiBaseUrl:'/api/chat/1',title:'Shopping assistant',${useDefaultLauncher ? "position:{mode:'preset',preset:'bottom-center'},launcherImageUrl:'https://cdn.shop.example/logo.png',launcherLabel:'Ask DEENIN',launcherPulse:true," : "openTriggerId:'open-chat',"}${proactive ? "proactiveEngagement:{enabled:true,idleMs:1000,highIntentIdleMs:1000,cooldownMs:0,maxPromptsPerSession:1,message:'Need a hand choosing?'}," : ''}${cartEnabled ? "shopifyCart:{storeDomain:'shop.example'}," : ''}theme:{preset:'boring',tokens:{headerLogoBorder:'3px solid #fff'}}});</script></body></html>` });
+        if (url.pathname === pagePath) return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="background:#f4f2eb;font-family:Arial;padding:40px"><h1>Shopify kit test</h1><p>Isolated test storefront. Products and cart responses are fixtures; no order is placed.</p><button id="open-chat">Open shopping assistant</button><div id="chatbot"></div><script src="/widget.js"></script><script>window.Shopify={routes:{root:'/en/'}};ChatbotWidget.mountChatbotWidget('#chatbot',{apiBaseUrl:'/api/chat/1',title:'Shopping assistant',${useDefaultLauncher ? "position:{mode:'preset',preset:'bottom-center'},launcherImageUrl:'https://cdn.shop.example/logo.png',launcherLabel:'Ask DEENIN',launcherPulse:true," : "openTriggerId:'open-chat',"}${proactive ? "proactiveEngagement:{enabled:true,idleMs:1000,highIntentIdleMs:1000,productIdleMs:1000,cooldownMs:0,maxPromptsPerSession:1,message:'Need a hand choosing?',productMessage:'Questions about Travel Bottle?'}," : ''}${cartEnabled ? "shopifyCart:{storeDomain:'shop.example'}," : ''}${productPage ? "storefrontContext:{pageType:'product',pageUrl:'http://shop.example/products/travel-bottle',pageTitle:'Travel Bottle',product:{id:101,title:'Travel Bottle',description:'Compact bottle for travel.',options:[{name:'Color',values:['Ivory','Black']}],variants:[{id:101,title:'Ivory',available:true}]}}," : ''}theme:{preset:'boring',tokens:{headerLogoBorder:'3px solid #fff'}}});</script></body></html>` });
         if (url.pathname === '/widget.js') return route.fulfill({ contentType: 'application/javascript; charset=utf-8', body: widget });
         if (url.pathname === '/api/chat/1' && route.request().method() === 'POST') {
             state.chatRequests.push(route.request().postDataJSON());
@@ -45,7 +46,7 @@ async function setup(page, { failAdd = false, changePrice = false, soldOutProduc
         }
         return route.fulfill({ status: 404, body: 'Unknown fixture route' });
     });
-    await page.goto('http://shop.example/');
+    await page.goto(`http://shop.example${pagePath}`);
     if (open) {
         await page.getByRole('button', { name: useDefaultLauncher ? 'Open chat with our assistant' : 'Open shopping assistant' }).click();
     }
@@ -121,14 +122,19 @@ test('mobile kit card remains usable', async ({ page }) => {
     await expect(page.getByRole('button', { name: 'Add selection & checkout' })).toBeInViewport();
 });
 
-test('a branded launcher is bottom-centered and proactive engagement opens after inactivity', async ({ page }) => {
+test('a branded launcher shows a compact notice after inactivity without opening the chat', async ({ page }) => {
     await setup(page, { useDefaultLauncher: true, proactive: true, open: false });
     const launcher = page.getByRole('button', { name: 'Open chat with our assistant' });
     await expect(launcher).toContainText('Ask DEENIN');
     const box = await launcher.boundingBox();
     expect(Math.abs((box.x + box.width / 2) - 640)).toBeLessThan(3);
     expect(box.y + box.height).toBeGreaterThan(950);
-    await expect(page.getByText('Need a hand choosing?')).toBeVisible({ timeout: 3000 });
+    const notice = page.getByRole('button', { name: /Need a hand choosing/ });
+    await expect(notice).toBeVisible({ timeout: 3000 });
+    await expect(page.locator('.ai-chatbot-window')).toHaveCSS('opacity', '0');
+    await expect(launcher).toHaveAttribute('aria-label', 'Open chat with our assistant');
+    await page.keyboard.press('Tab');
+    await expect(notice).toHaveCount(0);
 });
 
 test('a dynamically opened checkout control switches to the high-intent prompt', async ({ page }) => {
@@ -139,7 +145,36 @@ test('a dynamically opened checkout control switches to the high-intent prompt',
         checkout.textContent = 'Checkout';
         document.body.appendChild(checkout);
     });
-    await expect(page.getByText(/Still deciding\?/)).toBeVisible({ timeout: 3000 });
+    await expect(page.getByRole('button', { name: /Still deciding\?/ })).toBeVisible({ timeout: 3000 });
+    await expect(page.locator('.ai-chatbot-window')).toHaveCSS('opacity', '0');
+});
+
+test('a product page shows product-specific prompts and sends its full context to the agent', async ({ page }) => {
+    const state = await setup(page, { useDefaultLauncher: true, proactive: true, productPage: true, open: false });
+    const notice = page.getByRole('button', { name: 'Questions about Travel Bottle?' });
+    await expect(notice).toBeVisible({ timeout: 3000 });
+    await notice.click();
+    await expect(notice).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Close chat' })).toBeVisible();
+    await page.getByPlaceholder('Type your message...').fill('Tell me about this product');
+    await page.getByPlaceholder('Type your message...').press('Enter');
+    await expect(page.getByText('Received your request.')).toBeVisible();
+    expect(state.chatRequests).toHaveLength(1);
+    expect(state.chatRequests[0].capabilities).toEqual({
+        shopifyCart: { storeDomain: 'shop.example' },
+        storefrontContext: {
+            pageType: 'product',
+            pageUrl: 'http://shop.example/products/travel-bottle',
+            pageTitle: 'Travel Bottle',
+            product: {
+                id: 101,
+                title: 'Travel Bottle',
+                description: 'Compact bottle for travel.',
+                options: [{ name: 'Color', values: ['Ivory', 'Black'] }],
+                variants: [{ id: 101, title: 'Ivory', available: true }]
+            }
+        }
+    });
 });
 
 for (const cartEnabled of [true, false]) {

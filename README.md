@@ -170,10 +170,19 @@ Thank you for reaching out! 💬`
                 enabled: true,
                 idleMs: 30000,
                 highIntentIdleMs: 12000,
+                productIdleMs: 20000,
                 cooldownMs: 600000,
                 maxPromptsPerSession: 2,
                 message: 'Need a hand choosing?',
-                highIntentMessage: 'Still deciding? I can help you choose before checkout.'
+                highIntentMessage: 'Still deciding? I can help you choose before checkout.',
+                productMessage: 'Questions about this product? Ask me about options or features.'
+            },
+
+            storefrontContext: {
+                pageType: 'product',
+                pageUrl: window.location.href,
+                pageTitle: document.title,
+                product: window.currentShopifyProduct
             },
 
             title: 'Bsign Assistant',
@@ -210,7 +219,9 @@ Thank you for reaching out! 💬`
 
 ### Proactive engagement
 
-When enabled, the widget resets its inactivity timer on pointer, keyboard, scroll and touch activity. High-intent pages (`/cart`, `/checkout`, `/checkouts`) and visible checkout controls use `highIntentIdleMs`; all other storefront pages use `idleMs`. A session-scoped counter and cooldown prevent repeated popups.
+When enabled, the widget resets its inactivity timer on pointer, keyboard, scroll and touch activity. Once the visitor is idle, it shows a compact clickable message next to the closed launcher without opening the chat. Any new user activity or opening the dialog dismisses the message. High-intent pages (`/cart`, `/checkout`, `/checkouts`) and visible checkout controls use `highIntentIdleMs`. Product pages with `storefrontContext.pageType: 'product'` use `productIdleMs` and `productMessage`; all other pages use `idleMs` and `message`. Session-scoped counters are kept separately for general, product and high-intent notices, and cooldowns prevent repeated messages in each context.
+
+`storefrontContext` is sent with customer messages so the API can answer references such as “this product” using the current Shopify product, options and variants. Only send server-rendered storefront data, and keep API-side validation in place because all browser input is untrusted.
 
 Shopify does not load theme JavaScript inside the hosted checkout. The high-intent trigger therefore works on cart pages and wherever checkout controls are rendered by the theme. Showing the widget inside the hosted checkout itself requires a Shopify Checkout UI extension.
 

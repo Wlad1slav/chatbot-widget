@@ -31,6 +31,14 @@ type PublicCreateMessageResult = {
 export type PublicChatRequestConfig = {
     apiBaseUrl: string;
     shopifyCart?: ShopifyCartConfig;
+    storefrontContext?: StorefrontContext;
+}
+
+export type StorefrontContext = {
+    pageType?: string;
+    pageUrl?: string;
+    pageTitle?: string;
+    product?: Record<string, unknown>;
 }
 
 const SESSION_STORAGE_KEY_PREFIX = "chatbot-widget-session:";
@@ -87,12 +95,16 @@ const storeSessionUuid = (baseUrl: string, sessionUuid?: string) => {
 export const sendMessageToBot = async (message: string, config: PublicChatRequestConfig): Promise<string> => {
     const baseUrl = buildPublicChatUrl(config);
     const sessionUuid = getStoredSessionUuid(baseUrl);
+    const capabilities = {
+        ...(config.shopifyCart ? { shopifyCart: config.shopifyCart } : {}),
+        ...(config.storefrontContext ? { storefrontContext: config.storefrontContext } : {})
+    };
 
     const response = await axios.post<ApiEnvelope<PublicCreateMessageResult>>(
         baseUrl,
         {
             text: message,
-            ...(config.shopifyCart ? { capabilities: { shopifyCart: config.shopifyCart } } : {}),
+            ...(Object.keys(capabilities).length > 0 ? { capabilities } : {}),
             ...(sessionUuid ? { sessionUuid } : {})
         },
         {

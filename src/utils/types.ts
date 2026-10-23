@@ -17,6 +17,10 @@ export type ThemeTokens = {
     headerLogoBackground: string;
     headerLogoBorder: string;
     headerLogoColor: string;
+    proactiveMessageBackground: string;
+    proactiveMessageTextColor: string;
+    proactiveMessageBorderColor: string;
+    proactiveMessageShadow: string;
     closeButtonColor: string;
     closeButtonHoverBackground: string;
     botMessageBackground: string;

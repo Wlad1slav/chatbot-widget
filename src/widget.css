@@ -33,6 +33,10 @@
   --ai-chatbot-header-logo-background: transparent;
   --ai-chatbot-header-logo-border: 0 solid transparent;
   --ai-chatbot-header-logo-color: #ffffff;
+  --ai-chatbot-proactive-message-bg: #ffffff;
+  --ai-chatbot-proactive-message-color: #111111;
+  --ai-chatbot-proactive-message-border: rgba(0, 0, 0, 0.12);
+  --ai-chatbot-proactive-message-shadow: 0 12px 30px rgba(0, 0, 0, 0.2);
   --ai-chatbot-close-button-color: #ffffff;
   --ai-chatbot-close-button-hover-bg: rgba(255, 255, 255, 0.9);
   --ai-chatbot-bot-message-bg: rgba(24, 24, 27, 0.9);
@@ -317,6 +321,69 @@
 .ai-chatbot__badge {
   background: var(--ai-chatbot-badge-bg);
   color: var(--ai-chatbot-badge-color);
+}
+
+.ai-chatbot__proactive-notice {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  width: max-content;
+  max-width: min(18rem, calc(100vw - 1.5rem));
+  transform: translateX(-50%);
+  animation: proactive-notice-in 180ms ease-out both;
+}
+
+.ai-chatbot__proactive-notice--above {
+  bottom: calc(100% + 0.75rem);
+}
+
+.ai-chatbot__proactive-notice--below {
+  top: calc(100% + 0.75rem);
+}
+
+.ai-chatbot__proactive-notice-button {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  width: 100%;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--ai-chatbot-proactive-message-border);
+  border-radius: 1rem;
+  background: var(--ai-chatbot-proactive-message-bg);
+  color: var(--ai-chatbot-proactive-message-color);
+  box-shadow: var(--ai-chatbot-proactive-message-shadow);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ai-chatbot__proactive-notice-button:hover {
+  transform: translateY(-1px);
+}
+
+.ai-chatbot__proactive-notice-button:focus-visible {
+  outline: 3px solid rgba(255, 255, 255, 0.96);
+  outline-offset: 2px;
+}
+
+.ai-chatbot__proactive-notice-arrow {
+  flex: 0 0 auto;
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
+@keyframes proactive-notice-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 0.4rem) scale(0.97);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
 }
 
 .ai-chatbot__typing {

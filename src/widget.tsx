@@ -13,7 +13,7 @@ import ChatbotInput from "./components/chatbot-input"
 import ChatbotOpenButton from "./components/chatbot-open-btn"
 import { sleep } from "./utils/helpers"
 import ChatbotPrompt from "./components/chatbot-prompt"
-import { getDialog, sendMessageToBot, type PublicChatApiMessage, type StorefrontContext } from "./utils/api"
+import { getDialog, resetDialogSession, sendMessageToBot, type PublicChatApiMessage, type StorefrontContext } from "./utils/api"
 import { useFbIosWebviewClass } from "./hooks/useFbIosWebviewClass"
 import type { ShopifyCartConfig } from './utils/shopify-kit'
 import { isShopifyProductHandle } from './utils/shopify-kit'
@@ -241,9 +241,12 @@ export default function ChatbotWidget({
   const [messages, setMessages] = useState<Message[]>(greeting ? greetingMsg : [])
   const [inputValue, setInputValue] = useState("")
   const [isTyping, setIsTyping] = useState(false)
+  const [isResetting, setIsResetting] = useState(false)
+  const [resetError, setResetError] = useState<string>()
   const [showPrompts, setShowPrompts] = useState(true)
   const [isDialogLoaded, setIsDialogLoaded] = useState(false)
   const messagesContainerRef = useRef<HTMLDivElement>(null)
+  const sessionEpochRef = useRef(0)
   const [prompts, setPrompts] = useState<string[]>(chatPrompts)
   const [displayNotify, setDisplayNotify] = useState(notificationBadge)
   const [proactiveNotice, setProactiveNotice] = useState<string>()
@@ -435,16 +438,27 @@ export default function ChatbotWidget({
   // get last dialog
   useEffect(() => {
     if (isOpen && !isDialogLoaded) {
+      let isActive = true;
+      const sessionEpoch = sessionEpochRef.current;
+
       getDialog({ apiBaseUrl })
         .then(dialog => {
+          if (!isActive || sessionEpoch !== sessionEpochRef.current) return;
           const history = dialog.map(mapApiMessage);
           setMessages([...greetingMsg, ...history]);
           setIsDialogLoaded(true);
         })
         .catch(error => {
+          if (!isActive || sessionEpoch !== sessionEpochRef.current) return;
           console.error("Failed to load chat history", error);
         })
-        .finally(() => setIsDialogLoaded(true));
+        .finally(() => {
+          if (isActive && sessionEpoch === sessionEpochRef.current) setIsDialogLoaded(true);
+        });
+
+      return () => {
+        isActive = false;
+      };
     }
   }, [apiBaseUrl, greetingMsg, isDialogLoaded, isOpen]);
 
@@ -575,6 +589,8 @@ export default function ChatbotWidget({
     const input = customeInput ? customeInput : inputValue.trim();
     if (!input) return
 
+    setResetError(undefined)
+
     // add user message
     const newMessage: Message = {
       content: input,
@@ -604,6 +620,31 @@ export default function ChatbotWidget({
       setIsTyping(false)
     }
 
+  }
+
+  const handleResetDialog = async () => {
+    if (isResetting || isTyping) return;
+
+    const shouldReset = window.confirm(
+      "Start a new conversation? Your current chat history will be deleted."
+    );
+    if (!shouldReset) return;
+
+    setIsResetting(true);
+    setResetError(undefined);
+
+    try {
+      await resetDialogSession({ apiBaseUrl });
+      sessionEpochRef.current += 1;
+      setMessages([...greetingMsg]);
+      setInputValue("");
+      setIsDialogLoaded(true);
+    } catch (error) {
+      console.error("Failed to reset chat session", error);
+      setResetError("Couldn’t start a new conversation. Please try again.");
+    } finally {
+      setIsResetting(false);
+    }
   }
 
   const handleKeyPress = async (e: React.KeyboardEvent) => {
@@ -644,7 +685,15 @@ export default function ChatbotWidget({
     : messages.map((message, index) => ({ message, index }));
 
   const header = (
-    <ChatbotHeader setIsOpen={setIsOpen} title={title} imageUrl={imageUrl} imageWidth={imageWidth} />
+    <ChatbotHeader
+      setIsOpen={setIsOpen}
+      onReset={handleResetDialog}
+      isResetting={isResetting}
+      isResetDisabled={isResetting || isTyping}
+      title={title}
+      imageUrl={imageUrl}
+      imageWidth={imageWidth}
+    />
   );
 
   const input = (
@@ -662,6 +711,12 @@ export default function ChatbotWidget({
           className={`ai-chatbot-window-surface rounded-4xl shadow-2xl backdrop-blur-xl h-full flex flex-col overflow-hidden ${messageInputPosition === "top" ? "ai-chatbot-window-surface--input-top" : ""}`}
         >
           {messageInputPosition === "top" ? input : header}
+
+          {resetError && (
+            <div className="ai-chatbot__reset-error px-4 py-2 text-sm" role="alert">
+              {resetError}
+            </div>
+          )}
 
           {/* Messages */}
           <div

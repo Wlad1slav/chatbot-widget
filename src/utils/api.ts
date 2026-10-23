@@ -92,6 +92,20 @@ const storeSessionUuid = (baseUrl: string, sessionUuid?: string) => {
     }
 }
 
+const removeStoredSessionUuid = (baseUrl: string) => {
+    sessionUuidMemoryCache.delete(baseUrl);
+
+    if (typeof window === "undefined") {
+        return;
+    }
+
+    try {
+        window.localStorage.removeItem(buildSessionStorageKey(baseUrl));
+    } catch {
+        // localStorage may be unavailable in private/embedded browsing modes.
+    }
+}
+
 export const sendMessageToBot = async (message: string, config: PublicChatRequestConfig): Promise<string> => {
     const baseUrl = buildPublicChatUrl(config);
     const sessionUuid = getStoredSessionUuid(baseUrl);
@@ -134,4 +148,20 @@ export const getDialog = async (config: PublicChatRequestConfig): Promise<Public
     storeSessionUuid(baseUrl, response.data.data.sessionUuid);
 
     return response.data.data.messages ?? [];
+}
+
+export const resetDialogSession = async (config: PublicChatRequestConfig): Promise<void> => {
+    const baseUrl = buildPublicChatUrl(config);
+    const sessionUuid = getStoredSessionUuid(baseUrl);
+
+    await axios.delete<ApiEnvelope<{ cleared: boolean }>>(
+        baseUrl,
+        {
+            withCredentials: true,
+            data: sessionUuid ? { sessionUuid } : undefined,
+            headers: sessionUuid ? { "x-session-uuid": sessionUuid } : undefined
+        }
+    );
+
+    removeStoredSessionUuid(baseUrl);
 }

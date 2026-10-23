@@ -10,7 +10,7 @@ const products = [
 ];
 
 async function setup(page, { failAdd = false, changePrice = false, soldOutProduct = false, sender = 'OUTPUT', cartEnabled = true, useDefaultLauncher = false, proactive = false, productPage = false, currentProductMarker = false, open = true } = {}) {
-    const state = { chatRequests: [], additions: [], checkout: false, cart: [{ variant_id: 999, quantity: 2 }, { variant_id: 101, quantity: 1 }] };
+    const state = { chatRequests: [], resetRequests: [], additions: [], checkout: false, cart: [{ variant_id: 999, quantity: 2 }, { variant_id: 101, quantity: 1 }] };
     const reads = {};
     const pagePath = productPage ? '/products/travel-bottle' : '/';
     await page.route('http://shop.example/**', async route => {
@@ -20,7 +20,12 @@ async function setup(page, { failAdd = false, changePrice = false, soldOutProduc
         if (url.pathname === '/widget.js') return route.fulfill({ contentType: 'application/javascript; charset=utf-8', body: widget });
         if (url.pathname === '/api/chat/1' && route.request().method() === 'POST') {
             state.chatRequests.push(route.request().postDataJSON());
-            return json({ data: { sessionUuid: 'test-session', output: { text: 'Received your request.' } } });
+            const sessionUuid = state.resetRequests.length > 0 ? 'new-session' : 'test-session';
+            return json({ data: { sessionUuid, output: { text: 'Received your request.' } } });
+        }
+        if (url.pathname === '/api/chat/1' && route.request().method() === 'DELETE') {
+            state.resetRequests.push(route.request().postDataJSON());
+            return json({ data: { cleared: true } });
         }
         if (url.pathname === '/api/chat/1') return json({ data: { sessionUuid: 'test-session', messages: [{ id: 1, type: sender, text: `A compact travel kit. Choose your options below.\n\n[Choose options & checkout](https://shop.example/#chatbot-kit=${currentProductMarker ? handles[0] : handles.join(',')})` }] } });
         if (url.pathname === '/en/cart.js') return json({ currency: 'USD', items: state.cart });
@@ -52,6 +57,24 @@ async function setup(page, { failAdd = false, changePrice = false, soldOutProduc
     }
     return state;
 }
+
+test('a visitor can clear the current session and start a new conversation', async ({ page }) => {
+    const state = await setup(page);
+    await expect(page.getByText('A compact travel kit. Choose your options below.')).toBeVisible();
+
+    page.once('dialog', dialog => dialog.accept());
+    await page.getByRole('button', { name: 'Start a new conversation' }).click();
+
+    await expect(page.getByText('A compact travel kit. Choose your options below.')).toHaveCount(0);
+    expect(state.resetRequests).toEqual([{ sessionUuid: 'test-session' }]);
+
+    await page.getByPlaceholder('Type your message...').fill('Hello again');
+    await page.getByPlaceholder('Type your message...').press('Enter');
+    await expect(page.getByText('Received your request.')).toBeVisible();
+    expect(state.chatRequests).toHaveLength(1);
+    expect(state.chatRequests[0].text).toBe('Hello again');
+    expect(state.chatRequests[0].sessionUuid).toBeUndefined();
+});
 
 test('one click adds all items, preserves the existing cart and reaches checkout', async ({ page }) => {
     const state = await setup(page);

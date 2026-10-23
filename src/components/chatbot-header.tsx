@@ -1,7 +1,10 @@
-import { Bot, X } from "lucide-react";
+import { Bot, LoaderCircle, RotateCcw, X } from "lucide-react";
 
-export default function ChatbotHeader({ setIsOpen, title, imageUrl, imageWidth }: {
+export default function ChatbotHeader({ setIsOpen, onReset, isResetting, isResetDisabled, title, imageUrl, imageWidth }: {
     setIsOpen: (isOpen: boolean) => void;
+    onReset: () => void;
+    isResetting: boolean;
+    isResetDisabled: boolean;
     title: string;
     imageUrl?: string;
     imageWidth?: string;
@@ -26,12 +29,29 @@ export default function ChatbotHeader({ setIsOpen, title, imageUrl, imageWidth }
                     <p className="widget-header__status text-sm mb-0">Online</p>
                 </div>
             </div>
-            <button
-                onClick={() => setIsOpen(false)}
-                className="widget-header__close rounded-full p-1 transition-colors"
-            >
-                <X className="w-5 h-5" />
-            </button>
+            <div className="widget-header__actions flex items-center space-x-1">
+                <button
+                    type="button"
+                    onClick={onReset}
+                    disabled={isResetDisabled}
+                    aria-label={isResetting ? "Starting a new conversation" : "Start a new conversation"}
+                    title={isResetting ? "Starting a new conversation" : "Start a new conversation"}
+                    className="widget-header__action rounded-full p-1 transition-colors"
+                >
+                    {isResetting
+                        ? <LoaderCircle className="w-5 h-5 animate-spin" />
+                        : <RotateCcw className="w-5 h-5" />}
+                </button>
+                <button
+                    type="button"
+                    onClick={() => setIsOpen(false)}
+                    aria-label="Close conversation window"
+                    title="Close conversation window"
+                    className="widget-header__action rounded-full p-1 transition-colors"
+                >
+                    <X className="w-5 h-5" />
+                </button>
+            </div>
         </div>
     );
 }

@@ -28,6 +28,7 @@ Last update: **April 3, 2026**.
 - [x] Style isolation by default (Shadow DOM mount) to avoid host CSS collisions.
 - [x] Welcome message
 - [x] Previous dialogue restoration
+- [x] Start a new conversation by securely clearing the current server and browser session
 - [x] Quick-reply prompts (chat prompts)
 - [x] Page context (pageContext) – lets you run arbitrary scripts (e.g., auto-show the chat or display a personalized message) once a visitor has spent timer ms on a specific pathname.
 - [x] Full control via context object – the execPageContext function provides external code with a complete set of setters (open, messageOptions, input, promptsOptions) plus a scrollToBottom method, simplifying integration with analytics or business logic.
@@ -106,15 +107,24 @@ The widget uses the same URL for both read/send operations and sends requests wi
 }
 ```
 
-### 3) Preflight (CORS)
+### 3) Reset dialog/session
+
+- Method: `DELETE`
+- Purpose: permanently delete the current dialog and clear its session cookie
+- Body: `{ "sessionUuid": "uuid" }` when the browser has a stored session UUID
+- Response shape: `{ "data": { "cleared": true } }`
+
+The widget exposes this action through the reset button in the chat header. After confirmation, it also clears the locally stored session UUID and restores the initial greeting and prompts.
+
+### 4) Preflight (CORS)
 
 - Method: `OPTIONS`
-- Purpose: browser preflight for cross-origin `POST` with credentials
+- Purpose: browser preflight for cross-origin `POST` and `DELETE` with credentials
 
 Minimal required CORS headers in API response:
 - `Access-Control-Allow-Origin: <exact widget origin>`
 - `Access-Control-Allow-Credentials: true`
-- `Access-Control-Allow-Methods: GET,POST,OPTIONS`
+- `Access-Control-Allow-Methods: GET,POST,DELETE,OPTIONS`
 - `Access-Control-Allow-Headers: Content-Type` (or requested headers)
 
 ## Usage

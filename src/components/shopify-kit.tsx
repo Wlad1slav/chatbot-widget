@@ -18,7 +18,13 @@ const isOptionValueAvailable = (
     value: string
 ) => product.variants.some(variant => variant.available && variant.options[optionIndex] === value);
 
-export default function ShopifyKit({ handles }: { handles: string[] }) {
+export default function ShopifyKit({
+    handles,
+    context = 'recommendation'
+}: {
+    handles: string[];
+    context?: 'recommendation' | 'current-product';
+}) {
     const [products, setProducts] = useState<KitProduct[]>([]);
     const [currency, setCurrency] = useState('');
     const [unavailableCount, setUnavailableCount] = useState(0);
@@ -82,8 +88,16 @@ export default function ShopifyKit({ handles }: { handles: string[] }) {
         }
     };
 
-    return <section className="ai-chatbot__kit" aria-label="Recommended products" aria-busy={loading || busy}>
-        <strong>{products.length === 1 ? 'Recommended item' : 'Your selection'}{!loading ? `: ${products.length} ${products.length === 1 ? 'item' : 'items'}` : ''}</strong>
+    const cardTitle = context === 'current-product'
+        ? 'Choose your option'
+        : products.length === 1 ? 'Recommended item' : 'Your selection';
+
+    return <section
+        className={`ai-chatbot__kit ${context === 'current-product' ? 'ai-chatbot__kit--current-product' : ''}`}
+        aria-label={context === 'current-product' ? 'Current product purchase options' : 'Recommended products'}
+        aria-busy={loading || busy}
+    >
+        <strong>{cardTitle}{context !== 'current-product' && !loading ? `: ${products.length} ${products.length === 1 ? 'item' : 'items'}` : ''}</strong>
         {loading && <p role="status">Checking current prices and availability…</p>}
         {!loading && unavailableCount > 0 && <p className="ai-chatbot__kit-warning" role="status">
             {unavailableCount === 1 ? 'One suggested product is currently unavailable and was removed.' : `${unavailableCount} suggested products are currently unavailable and were removed.`}

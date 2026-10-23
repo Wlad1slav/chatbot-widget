@@ -416,6 +416,7 @@
 }
 /* Shopify shopping actions are opt-in and stay inside the widget's shadow root. */
 .ai-chatbot__kit { margin-top: 12px; padding: 12px; border: 1px solid #c8d2cb; border-radius: 12px; background: #fff; color: #182b25; }
+.ai-chatbot__kit--current-product { margin-top: 0; box-shadow: 0 8px 24px rgba(24, 43, 37, .08); }
 .ai-chatbot__kit-product { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 8px; padding: 10px 0; border-bottom: 1px solid #e4e9e5; }
 .ai-chatbot__kit-product--with-image { grid-template-columns: 54px minmax(0, 1fr); }
 .ai-chatbot__kit-image { width: 54px; height: 54px; border-radius: 8px; object-fit: cover; background: #f4f2eb; }

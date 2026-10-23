@@ -9,20 +9,20 @@ const products = [
     { handle: handles[2], title: 'Travel Mat', options: [{ name: 'Color', values: ['Green', 'Black'] }], variants: [{ id: 301, title: 'Green', price: 1199, available: true, options: ['Green'] }, { id: 302, title: 'Black', price: 1199, available: true, options: ['Black'] }] }
 ];
 
-async function setup(page, { failAdd = false, changePrice = false, soldOutProduct = false, sender = 'OUTPUT', cartEnabled = true, useDefaultLauncher = false, proactive = false, productPage = false, open = true } = {}) {
+async function setup(page, { failAdd = false, changePrice = false, soldOutProduct = false, sender = 'OUTPUT', cartEnabled = true, useDefaultLauncher = false, proactive = false, productPage = false, currentProductMarker = false, open = true } = {}) {
     const state = { chatRequests: [], additions: [], checkout: false, cart: [{ variant_id: 999, quantity: 2 }, { variant_id: 101, quantity: 1 }] };
     const reads = {};
     const pagePath = productPage ? '/products/travel-bottle' : '/';
     await page.route('http://shop.example/**', async route => {
         const url = new URL(route.request().url());
         const json = data => route.fulfill({ json: data });
-        if (url.pathname === pagePath) return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="background:#f4f2eb;font-family:Arial;padding:40px"><h1>Shopify kit test</h1><p>Isolated test storefront. Products and cart responses are fixtures; no order is placed.</p><button id="open-chat">Open shopping assistant</button><div id="chatbot"></div><script src="/widget.js"></script><script>window.Shopify={routes:{root:'/en/'}};ChatbotWidget.mountChatbotWidget('#chatbot',{apiBaseUrl:'/api/chat/1',title:'Shopping assistant',${useDefaultLauncher ? "position:{mode:'preset',preset:'bottom-center'},launcherImageUrl:'https://cdn.shop.example/logo.png',launcherLabel:'Ask DEENIN',launcherPulse:true," : "openTriggerId:'open-chat',"}${proactive ? "proactiveEngagement:{enabled:true,idleMs:1000,highIntentIdleMs:1000,productIdleMs:1000,cooldownMs:0,maxPromptsPerSession:1,message:'Need a hand choosing?',productMessage:'Questions about Travel Bottle?'}," : ''}${cartEnabled ? "shopifyCart:{storeDomain:'shop.example'}," : ''}${productPage ? "storefrontContext:{pageType:'product',pageUrl:'http://shop.example/products/travel-bottle',pageTitle:'Travel Bottle',product:{id:101,title:'Travel Bottle',description:'Compact bottle for travel.',options:[{name:'Color',values:['Ivory','Black']}],variants:[{id:101,title:'Ivory',available:true}]}}," : ''}theme:{preset:'boring',tokens:{headerLogoBorder:'3px solid #fff'}}});</script></body></html>` });
+        if (url.pathname === pagePath) return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="background:#f4f2eb;font-family:Arial;padding:40px"><h1>Shopify kit test</h1><p>Isolated test storefront. Products and cart responses are fixtures; no order is placed.</p><button id="open-chat">Open shopping assistant</button><div id="chatbot"></div><script src="/widget.js"></script><script>window.Shopify={routes:{root:'/en/'}};ChatbotWidget.mountChatbotWidget('#chatbot',{apiBaseUrl:'/api/chat/1',title:'Shopping assistant',${useDefaultLauncher ? "position:{mode:'preset',preset:'bottom-center'},launcherImageUrl:'https://cdn.shop.example/logo.png',launcherLabel:'Ask DEENIN',launcherPulse:true," : "openTriggerId:'open-chat',"}${proactive ? "proactiveEngagement:{enabled:true,idleMs:1000,highIntentIdleMs:1000,productIdleMs:1000,cooldownMs:0,maxPromptsPerSession:1,message:'Need a hand choosing?',productMessage:'Questions about Travel Bottle?'}," : ''}${cartEnabled ? "shopifyCart:{storeDomain:'shop.example'}," : ''}${productPage ? "storefrontContext:{pageType:'product',pageUrl:'http://shop.example/products/travel-bottle',pageTitle:'Travel Bottle',product:{id:101,handle:'travel-bottle',title:'Travel Bottle',description:'Compact bottle for travel.',options:[{name:'Color',values:['Ivory','Black']}],variants:[{id:101,title:'Ivory',available:true}]}}," : ''}theme:{preset:'boring',tokens:{headerLogoBorder:'3px solid #fff'}}});</script></body></html>` });
         if (url.pathname === '/widget.js') return route.fulfill({ contentType: 'application/javascript; charset=utf-8', body: widget });
         if (url.pathname === '/api/chat/1' && route.request().method() === 'POST') {
             state.chatRequests.push(route.request().postDataJSON());
             return json({ data: { sessionUuid: 'test-session', output: { text: 'Received your request.' } } });
         }
-        if (url.pathname === '/api/chat/1') return json({ data: { sessionUuid: 'test-session', messages: [{ id: 1, type: sender, text: `A compact travel kit. Choose your options below.\n\n[Choose options & checkout](https://shop.example/#chatbot-kit=${handles.join(',')})` }] } });
+        if (url.pathname === '/api/chat/1') return json({ data: { sessionUuid: 'test-session', messages: [{ id: 1, type: sender, text: `A compact travel kit. Choose your options below.\n\n[Choose options & checkout](https://shop.example/#chatbot-kit=${currentProductMarker ? handles[0] : handles.join(',')})` }] } });
         if (url.pathname === '/en/cart.js') return json({ currency: 'USD', items: state.cart });
         if (url.pathname === '/en/cart/add.js') {
             const body = route.request().postDataJSON();
@@ -149,13 +149,18 @@ test('a dynamically opened checkout control switches to the high-intent prompt',
     await expect(page.locator('.ai-chatbot-window')).toHaveCSS('opacity', '0');
 });
 
-test('a product page shows product-specific prompts and sends its full context to the agent', async ({ page }) => {
+test('a product page immediately shows live purchase controls and sends its full context to the agent', async ({ page }) => {
     const state = await setup(page, { useDefaultLauncher: true, proactive: true, productPage: true, open: false });
     const notice = page.getByRole('button', { name: 'Questions about Travel Bottle?' });
     await expect(notice).toBeVisible({ timeout: 3000 });
     await notice.click();
     await expect(notice).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Close chat' })).toBeVisible();
+    const currentProductCard = page.getByRole('region', { name: 'Current product purchase options' });
+    await expect(currentProductCard).toBeVisible();
+    await expect(currentProductCard.getByRole('link', { name: 'Travel Bottle' })).toBeVisible();
+    await expect(currentProductCard.getByLabel('Travel Bottle Color')).toHaveValue('Ivory');
+    await expect(currentProductCard.getByRole('button', { name: 'Add item & checkout' })).toBeEnabled();
     await page.getByPlaceholder('Type your message...').fill('Tell me about this product');
     await page.getByPlaceholder('Type your message...').press('Enter');
     await expect(page.getByText('Received your request.')).toBeVisible();
@@ -168,6 +173,7 @@ test('a product page shows product-specific prompts and sends its full context t
             pageTitle: 'Travel Bottle',
             product: {
                 id: 101,
+                handle: 'travel-bottle',
                 title: 'Travel Bottle',
                 description: 'Compact bottle for travel.',
                 options: [{ name: 'Color', values: ['Ivory', 'Black'] }],
@@ -175,6 +181,23 @@ test('a product page shows product-specific prompts and sends its full context t
             }
         }
     });
+});
+
+test('the model cannot duplicate the current product purchase card', async ({ page }) => {
+    await setup(page, { productPage: true, currentProductMarker: true });
+    await expect(page.getByRole('region', { name: 'Current product purchase options' })).toHaveCount(1);
+    await expect(page.getByRole('region', { name: 'Recommended products' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Choose options & checkout' })).toHaveCount(0);
+});
+
+test('the current product card selects the exact variant and adds it without replacing the cart', async ({ page }) => {
+    const state = await setup(page, { productPage: true, currentProductMarker: true });
+    const card = page.getByRole('region', { name: 'Current product purchase options' });
+    await card.getByLabel('Travel Bottle Color').selectOption('Black');
+    await card.getByRole('button', { name: 'Add item & checkout' }).click();
+    await expect(page.getByRole('heading', { name: 'Test checkout reached' })).toBeVisible();
+    expect(state.additions).toEqual([{ items: [{ id: 102, quantity: 1 }] }]);
+    expect(state.cart.find(item => item.variant_id === 999).quantity).toBe(2);
 });
 
 for (const cartEnabled of [true, false]) {

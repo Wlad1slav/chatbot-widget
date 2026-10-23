@@ -18,6 +18,10 @@ export type KitProduct = {
 export type KitItem = { id: number; quantity: number };
 type Cart = { currency: string; items: { variant_id: number; quantity: number }[] };
 
+export function isShopifyProductHandle(value: unknown): value is string {
+    return typeof value === 'string' && value.length <= 160 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value);
+}
+
 // Only an explicitly enabled store can turn a bot link into a cart action.
 export function parseKitLink(href: string, storeDomain: string): string[] | null {
     try {
@@ -26,7 +30,7 @@ export function parseKitLink(href: string, storeDomain: string): string[] | null
         if (!url.hash.startsWith('#chatbot-kit=')) return null;
         const handles = url.hash.slice('#chatbot-kit='.length).split(',');
         if (handles.length < 1 || handles.length > 5 || new Set(handles).size !== handles.length) return null;
-        return handles.every(handle => /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(handle) && handle.length <= 160) ? handles : null;
+        return handles.every(isShopifyProductHandle) ? handles : null;
     } catch {
         return null;
     }

@@ -6,7 +6,19 @@ import DOMPurify from "dompurify";
 import ShopifyKit from './shopify-kit';
 import { parseKitLink, type ShopifyCartConfig } from '../utils/shopify-kit';
 
-export default function ChatbotMessage({ message, index, margin=true, shopifyCart }: { message: Message, index: number, margin?: boolean, shopifyCart?: ShopifyCartConfig }) {
+export default function ChatbotMessage({
+    message,
+    index,
+    margin = true,
+    shopifyCart,
+    suppressedKitHandles = []
+}: {
+    message: Message;
+    index: number;
+    margin?: boolean;
+    shopifyCart?: ShopifyCartConfig;
+    suppressedKitHandles?: string[];
+}) {
 
     const { html, kit } = useMemo(() => {
         const rawHtml = marked.parse(message.content.replaceAll("```", ""), {
@@ -31,8 +43,12 @@ export default function ChatbotMessage({ message, index, margin=true, shopifyCar
                 if (handles && !kit) { kit = handles; link.remove(); }
             }
         }
-        return { html: container.innerHTML, kit };
-    }, [message.content, message.sender, shopifyCart]);
+        const isAlreadyRenderedCurrentProduct = kit &&
+            kit.length === suppressedKitHandles.length &&
+            kit.every((handle, index) => handle === suppressedKitHandles[index]);
+
+        return { html: container.innerHTML, kit: isAlreadyRenderedCurrentProduct ? null : kit };
+    }, [message.content, message.sender, shopifyCart, suppressedKitHandles]);
 
     return (
         <div

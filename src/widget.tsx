@@ -16,7 +16,9 @@ import ChatbotPrompt from "./components/chatbot-prompt"
 import { getDialog, sendMessageToBot, type PublicChatApiMessage, type StorefrontContext } from "./utils/api"
 import { useFbIosWebviewClass } from "./hooks/useFbIosWebviewClass"
 import type { ShopifyCartConfig } from './utils/shopify-kit'
+import { isShopifyProductHandle } from './utils/shopify-kit'
 import ProactiveNotification from "./components/proactive-notification"
+import ShopifyKit from "./components/shopify-kit"
 
 export type WidgetContext = {
   open: {
@@ -245,6 +247,11 @@ export default function ChatbotWidget({
   const [prompts, setPrompts] = useState<string[]>(chatPrompts)
   const [displayNotify, setDisplayNotify] = useState(notificationBadge)
   const [proactiveNotice, setProactiveNotice] = useState<string>()
+  const currentProductHandles = useMemo(() => {
+    if (!shopifyCart || storefrontContext?.pageType?.toLowerCase() !== 'product') return [];
+    const handle = storefrontContext.product?.handle;
+    return isShopifyProductHandle(handle) ? [handle] : [];
+  }, [shopifyCart, storefrontContext]);
   const normalizedOpenTriggerId = openTriggerId?.trim()
   const shouldRenderDefaultOpenButton = !normalizedOpenTriggerId
   const [triggerWindowInlineStyle, setTriggerWindowInlineStyle] = useState<React.CSSProperties>()
@@ -667,8 +674,18 @@ export default function ChatbotWidget({
               )}
 
               {orderedMessages.map(({ message, index }, orderIndex) => (
-                <ChatbotMessage key={`${message.sender}-${index}`} message={message} index={orderIndex} shopifyCart={shopifyCart} />
+                <ChatbotMessage
+                  key={`${message.sender}-${index}`}
+                  message={message}
+                  index={orderIndex}
+                  shopifyCart={shopifyCart}
+                  suppressedKitHandles={currentProductHandles}
+                />
               ))}
+
+              {currentProductHandles.length === 1 && (
+                <ShopifyKit handles={currentProductHandles} context="current-product" />
+              )}
 
               {/* Typing Indicator */}
               {isTyping && messageInputPosition === "bottom" && (

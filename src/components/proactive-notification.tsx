@@ -1,13 +1,15 @@
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, X } from "lucide-react";
 
 export default function ProactiveNotification({
     message,
     placement = "above",
-    onOpen
+    onOpen,
+    onDismiss
 }: {
     message: string;
     placement?: "above" | "below";
     onOpen: () => void;
+    onDismiss: () => void;
 }) {
     return (
         <div
@@ -18,6 +20,9 @@ export default function ProactiveNotification({
             <button type="button" onClick={onOpen} className="ai-chatbot__proactive-notice-button">
                 <span>{message}</span>
                 <ChevronRight className="ai-chatbot__proactive-notice-arrow" aria-hidden="true" />
+            </button>
+            <button type="button" onClick={onDismiss} className="ai-chatbot__proactive-notice-dismiss" aria-label="Dismiss suggestion">
+                <X aria-hidden="true" />
             </button>
         </div>
     );

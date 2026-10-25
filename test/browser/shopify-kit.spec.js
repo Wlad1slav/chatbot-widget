@@ -18,7 +18,7 @@ async function setup(page, { failAdd = false, changePrice = false, soldOutProduc
     await page.route('http://shop.example/**', async route => {
         const url = new URL(route.request().url());
         const json = data => route.fulfill({ json: data });
-        if (url.pathname === pagePath) return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="background:#f4f2eb;font-family:Arial;padding:40px"><h1>Shopify kit test</h1><p>Isolated test storefront. Products and cart responses are fixtures; no order is placed.</p><button id="open-chat">Open shopping assistant</button><div id="chatbot"></div><script src="/widget.js"></script><script>window.Shopify={routes:{root:'/en/'}};ChatbotWidget.mountChatbotWidget('#chatbot',{apiBaseUrl:'/api/chat/1',title:'Shopping assistant',${useDefaultLauncher ? "position:{mode:'preset',preset:'bottom-center'},launcherImageUrl:'https://cdn.shop.example/logo.png',launcherLabel:'Ask DEENIN',launcherPulse:true," : "openTriggerId:'open-chat',"}${proactive ? "proactiveEngagement:{enabled:true,idleMs:1000,highIntentIdleMs:1000,productIdleMs:1000,cooldownMs:0,maxPromptsPerSession:1,message:'Need a hand choosing?',productMessage:'Questions about Travel Bottle?'}," : ''}${cartEnabled ? "shopifyCart:{storeDomain:'shop.example'}," : ''}${productPage ? "storefrontContext:{pageType:'product',pageUrl:'http://shop.example/products/travel-bottle',pageTitle:'Travel Bottle',product:{id:101,handle:'travel-bottle',title:'Travel Bottle',description:'Compact bottle for travel.',options:[{name:'Color',values:['Ivory','Black']}],variants:[{id:101,title:'Ivory',available:true}],selectedOrFirstAvailableVariant:{id:101,title:'Ivory',available:true}}}," : ''}theme:{preset:'boring',tokens:{headerLogoBorder:'3px solid #fff'}}});</script></body></html>` });
+        if (url.pathname === pagePath) return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="background:#f4f2eb;font-family:Arial;padding:40px"><h1>Shopify kit test</h1><p>Isolated test storefront. Products and cart responses are fixtures; no order is placed.</p><button id="open-chat">Open shopping assistant</button><div id="chatbot"></div><script src="/widget.js"></script><script>window.Shopify={routes:{root:'/en/'}};ChatbotWidget.mountChatbotWidget('#chatbot',{apiBaseUrl:'/api/chat/1',title:'Shopping assistant',${useDefaultLauncher ? "position:{mode:'preset',preset:'bottom-center'},launcherImageUrl:'https://cdn.shop.example/logo.png',launcherLabel:'Ask DEENIN',launcherPulse:true," : "openTriggerId:'open-chat',"}${proactive ? "proactiveEngagement:{enabled:true,delayMs:1000,highIntentDelayMs:1000,productDelayMs:1000,cooldownMs:0,maxPromptsPerSession:2,messages:['Need the right DEENIN setup? I can build a prayer, wudhu, or travel kit for you.','Let me build your kit.'],highIntentMessages:['Still deciding? I can help you choose.'],productMessages:['Questions about Travel Bottle?']}," : ''}${cartEnabled ? "shopifyCart:{storeDomain:'shop.example'}," : ''}${productPage ? "storefrontContext:{pageType:'product',pageUrl:'http://shop.example/products/travel-bottle',pageTitle:'Travel Bottle',product:{id:101,handle:'travel-bottle',title:'Travel Bottle',description:'Compact bottle for travel.',options:[{name:'Color',values:['Ivory','Black']}],variants:[{id:101,title:'Ivory',available:true}],selectedOrFirstAvailableVariant:{id:101,title:'Ivory',available:true}}}," : ''}theme:{preset:'boring',tokens:{headerLogoBorder:'3px solid #fff'}}});</script></body></html>` });
         if (url.pathname === '/widget.js') return route.fulfill({ contentType: 'application/javascript; charset=utf-8', body: widget });
         if (url.pathname === '/api/chat/1' && route.request().method() === 'POST') {
             state.chatRequests.push(route.request().postDataJSON());
@@ -188,7 +188,7 @@ test('mobile carousel remains usable and exposes the next product', async ({ pag
     await expect(addAll).toBeInViewport();
 });
 
-test('a branded launcher shows a compact notice after inactivity without opening the chat', async ({ page }) => {
+test('a proactive notice appears on schedule and persists through unrelated user activity', async ({ page }) => {
     await setup(page, { useDefaultLauncher: true, proactive: true, open: false });
     const launcher = page.getByRole('button', { name: 'Open chat with our assistant' });
     await expect(launcher).toContainText('Ask DEENIN');
@@ -196,11 +196,28 @@ test('a branded launcher shows a compact notice after inactivity without opening
     const box = await launcher.boundingBox();
     expect(Math.abs((box.x + box.width / 2) - 640)).toBeLessThan(3);
     expect(box.y + box.height).toBeGreaterThan(950);
-    const notice = page.getByRole('button', { name: /Need a hand choosing/ });
+    await page.keyboard.press('ArrowDown');
+    await page.waitForTimeout(600);
+    await page.mouse.wheel(0, 240);
+    await page.waitForTimeout(600);
+    const notice = page.getByRole('button', { name: /Need the right DEENIN setup/ });
     await expect(notice).toBeVisible({ timeout: 3000 });
     await expect(page.locator('.ai-chatbot-window')).toHaveCSS('opacity', '0');
     await page.keyboard.press('Tab');
+    await page.mouse.move(40, 180);
+    await expect(notice).toBeVisible();
+    await page.getByRole('button', { name: 'Dismiss suggestion' }).click();
     await expect(notice).toHaveCount(0);
+    await page.waitForTimeout(1200);
+    await expect(notice).toHaveCount(0);
+});
+
+test('proactive message collections rotate after the chat is reopened', async ({ page }) => {
+    await setup(page, { useDefaultLauncher: true, proactive: true, open: false });
+    await page.getByRole('button', { name: /Need the right DEENIN setup/ }).click();
+    await expect(page.getByRole('button', { name: 'Close conversation window' })).toBeVisible();
+    await page.getByRole('button', { name: 'Close conversation window' }).click();
+    await expect(page.getByRole('button', { name: 'Let me build your kit.' })).toBeVisible({ timeout: 3000 });
 });
 
 test('a dynamically opened checkout control switches to the high-intent prompt', async ({ page }) => {
@@ -213,6 +230,11 @@ test('a dynamically opened checkout control switches to the high-intent prompt',
     });
     await expect(page.getByRole('button', { name: /Still deciding\?/ })).toBeVisible({ timeout: 3000 });
     await expect(page.locator('.ai-chatbot-window')).toHaveCSS('opacity', '0');
+});
+
+test('a product page uses its dedicated proactive message collection', async ({ page }) => {
+    await setup(page, { useDefaultLauncher: true, proactive: true, productPage: true, open: false });
+    await expect(page.getByRole('button', { name: 'Questions about Travel Bottle?' })).toBeVisible({ timeout: 3000 });
 });
 
 test('a product page joins Add to cart to the launcher and keeps the chat free of pinned cards', async ({ page }) => {

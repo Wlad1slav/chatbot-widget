@@ -19,7 +19,7 @@ Last update: **April 3, 2026**.
 ## Features
 - [x] Shopify product carousels: current images, separate option controls (size, color, etc.), prices, per-product add-to-cart actions and one-click addition of a complete selection.
 - [x] Product-page launcher action: a compact Add to cart button joined to the chat launcher, without a pinned product card inside the conversation.
-- [x] Proactive engagement after inactivity, with faster high-intent cart/checkout triggers, session limits and cooldowns.
+- [x] Persistent proactive engagement on a page-time schedule, with rotating general, product and high-intent message collections, session limits and cooldowns.
 - [x] Branded launcher with optional image, label and attention pulse.
 - [x] Token-based theming (`theme` presets + `themeTokens` overrides + CSS variables).
 - [x] Animated popup window with preset, coordinate-based or trigger-relative placement.
@@ -179,14 +179,14 @@ Thank you for reaching out! 💬`
 
             proactiveEngagement: {
                 enabled: true,
-                idleMs: 30000,
-                highIntentIdleMs: 12000,
-                productIdleMs: 20000,
+                delayMs: 15000,
+                highIntentDelayMs: 5000,
+                productDelayMs: 8000,
                 cooldownMs: 600000,
                 maxPromptsPerSession: 2,
-                message: 'Need a hand choosing?',
-                highIntentMessage: 'Still deciding? I can help you choose before checkout.',
-                productMessage: 'Questions about this product? Ask me about options or features.'
+                messages: ['Need a hand choosing?', 'Tell me what you need and I’ll shortlist it.'],
+                highIntentMessages: ['Still deciding? I can help you choose before checkout.'],
+                productMessages: ['Questions about this product? Ask me about options or features.']
             },
 
             storefrontContext: {
@@ -230,7 +230,7 @@ Thank you for reaching out! 💬`
 
 ### Proactive engagement
 
-When enabled, the widget resets its inactivity timer on pointer, keyboard, scroll and touch activity. Once the visitor is idle, it shows a compact clickable message next to the closed launcher without opening the chat. Any new user activity or opening the dialog dismisses the message. High-intent pages (`/cart`, `/checkout`, `/checkouts`) and visible checkout controls use `highIntentIdleMs`. Product pages with `storefrontContext.pageType: 'product'` use `productIdleMs` and `productMessage`; all other pages use `idleMs` and `message`. Session-scoped counters are kept separately for general, product and high-intent notices, and cooldowns prevent repeated messages in each context.
+When enabled, the widget shows a compact clickable message next to the closed launcher after the configured page-time delay. Pointer, keyboard, scroll and touch activity do not reset the timer and do not dismiss a visible notice. The notice remains until the visitor opens the chat or explicitly closes it with its dismiss button. High-intent pages (`/cart`, `/checkout`, `/checkouts`) and visible checkout controls use `highIntentDelayMs` and `highIntentMessages`. Product pages with `storefrontContext.pageType: 'product'` use `productDelayMs` and `productMessages`; all other pages use `delayMs` and `messages`. Message arrays rotate using session-scoped counters, which are kept separately for general, product and high-intent notices. Cooldowns prevent repeated messages in each context. The legacy singular `message`, `highIntentMessage`, `productMessage` and `*IdleMs` settings remain supported.
 
 `storefrontContext` is sent with customer messages so the API can answer references such as “this product” using the current Shopify product, options and variants. Only send server-rendered storefront data, and keep API-side validation in place because all browser input is untrusted.
 

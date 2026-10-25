@@ -67,14 +67,20 @@ export type MessageInputPosition = "bottom" | "top";
 
 export type ProactiveEngagementConfig = {
   enabled?: boolean;
+  delayMs?: number;
   idleMs?: number;
+  highIntentDelayMs?: number;
   highIntentIdleMs?: number;
+  productDelayMs?: number;
   productIdleMs?: number;
   cooldownMs?: number;
   maxPromptsPerSession?: number;
   message?: string;
+  messages?: string[];
   highIntentMessage?: string;
+  highIntentMessages?: string[];
   productMessage?: string;
+  productMessages?: string[];
   highIntentPaths?: string[];
   highIntentSelectors?: string[];
 };
@@ -194,6 +200,13 @@ const writeProactiveState = (key: string, state: ProactiveStorageState) => {
   }
 };
 
+const proactiveMessages = (messages: string[] | undefined, legacyMessage: string | undefined, fallback: string): string[] => {
+  const configured = messages?.filter(message => typeof message === "string" && message.trim()).map(message => message.trim()) ?? [];
+  if (configured.length > 0) return configured;
+  if (legacyMessage?.trim()) return [legacyMessage.trim()];
+  return [fallback];
+};
+
 const mapApiMessage = (message: PublicChatApiMessage): Message => ({
   content: message.text,
   sender: message.type === "INPUT" ? "user" : "bot"
@@ -250,6 +263,7 @@ export default function ChatbotWidget({
   const [prompts, setPrompts] = useState<string[]>(chatPrompts)
   const [displayNotify, setDisplayNotify] = useState(notificationBadge)
   const [proactiveNotice, setProactiveNotice] = useState<string>()
+  const [proactiveDismissed, setProactiveDismissed] = useState(false)
   const currentProductHandles = useMemo(() => {
     if (!shopifyCart || storefrontContext?.pageType?.toLowerCase() !== 'product') return [];
     const handle = storefrontContext.product?.handle;
@@ -472,7 +486,7 @@ export default function ChatbotWidget({
 
   useEffect(() => {
     const proactiveConfig = proactiveEngagement;
-    if (!proactiveConfig?.enabled || isOpen || !shouldRenderDefaultOpenButton) return;
+    if (!proactiveConfig?.enabled || isOpen || proactiveDismissed || !shouldRenderDefaultOpenButton) return;
 
     const configuredPaths = proactiveConfig.highIntentPaths ?? DEFAULT_HIGH_INTENT_PATHS;
     const configuredSelectors = proactiveConfig.highIntentSelectors ?? DEFAULT_HIGH_INTENT_SELECTORS;
@@ -501,11 +515,11 @@ export default function ChatbotWidget({
       const storageKey = getStorageKey(engagementKind);
       const state = readProactiveState(storageKey);
       if (state.count >= maxPrompts) return;
-      const idleMs = Math.max(1_000, engagementKind === "product"
-        ? proactiveConfig.productIdleMs ?? proactiveConfig.idleMs ?? 30_000
+      const displayDelayMs = Math.max(1_000, engagementKind === "product"
+        ? proactiveConfig.productDelayMs ?? proactiveConfig.productIdleMs ?? proactiveConfig.delayMs ?? proactiveConfig.idleMs ?? 30_000
         : engagementKind === "high-intent"
-          ? proactiveConfig.highIntentIdleMs ?? 12_000
-          : proactiveConfig.idleMs ?? 30_000);
+          ? proactiveConfig.highIntentDelayMs ?? proactiveConfig.highIntentIdleMs ?? proactiveConfig.delayMs ?? proactiveConfig.idleMs ?? 12_000
+          : proactiveConfig.delayMs ?? proactiveConfig.idleMs ?? 30_000);
       const cooldownRemaining = Math.max(0, state.lastShownAt + cooldownMs - Date.now());
       timer = window.setTimeout(() => {
         if (document.hidden) {
@@ -521,27 +535,17 @@ export default function ChatbotWidget({
           return;
         }
 
-        const message = latestKind === "product"
-          ? proactiveConfig.productMessage ?? "Questions about this product? Ask me."
+        const availableMessages = latestKind === "product"
+          ? proactiveMessages(proactiveConfig.productMessages, proactiveConfig.productMessage, "Questions about this product? Ask me.")
           : latestKind === "high-intent"
-            ? proactiveConfig.highIntentMessage ?? "Still deciding? I can help you choose."
-            : proactiveConfig.message ?? "Need a hand choosing? Ask me.";
+            ? proactiveMessages(proactiveConfig.highIntentMessages, proactiveConfig.highIntentMessage, "Still deciding? I can help you choose.")
+            : proactiveMessages(proactiveConfig.messages, proactiveConfig.message, "Need a hand choosing? Ask me.");
+        const message = availableMessages[latestState.count % availableMessages.length];
         writeProactiveState(latestStorageKey, { count: latestState.count + 1, lastShownAt: Date.now() });
         setProactiveNotice(message);
-      }, Math.max(idleMs, cooldownRemaining));
+      }, Math.max(displayDelayMs, cooldownRemaining));
     };
 
-    const activityEvents: Array<keyof WindowEventMap> = ['pointerdown', 'keydown', 'scroll', 'touchstart'];
-    const handleActivity = (event: Event) => {
-      const isProactiveNoticeInteraction = event.composedPath().some(target => (
-        target instanceof Element && target.classList.contains('ai-chatbot__proactive-notice-button')
-      ));
-      if (isProactiveNoticeInteraction) return;
-
-      setProactiveNotice(undefined);
-      schedule();
-    };
-    activityEvents.forEach(eventName => window.addEventListener(eventName, handleActivity, { passive: true }));
     let highIntentObserved = isHighIntent();
     const checkoutControlObserver = new MutationObserver(() => {
       const nextHighIntent = isHighIntent();
@@ -554,9 +558,8 @@ export default function ChatbotWidget({
     return () => {
       window.clearTimeout(timer);
       checkoutControlObserver.disconnect();
-      activityEvents.forEach(eventName => window.removeEventListener(eventName, handleActivity));
     };
-  }, [apiBaseUrl, isOpen, proactiveEngagement, shouldRenderDefaultOpenButton, storefrontContext]);
+  }, [apiBaseUrl, isOpen, proactiveDismissed, proactiveEngagement, shouldRenderDefaultOpenButton, storefrontContext]);
 
   // exec additional actions with the context
   useEffect(() => {
@@ -780,6 +783,10 @@ export default function ChatbotWidget({
           onOpen={() => {
             setProactiveNotice(undefined);
             setIsOpen(true);
+          }}
+          onDismiss={() => {
+            setProactiveNotice(undefined);
+            setProactiveDismissed(true);
           }}
         />
       )}

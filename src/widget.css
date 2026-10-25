@@ -421,7 +421,7 @@
   align-items: center;
   gap: 0.625rem;
   width: 100%;
-  padding: 0.7rem 0.85rem;
+  padding: 0.78rem 2.7rem 0.78rem 0.95rem;
   border: 1px solid var(--ai-chatbot-proactive-message-border);
   border-radius: 1rem;
   background: var(--ai-chatbot-proactive-message-bg);
@@ -432,6 +432,38 @@
   line-height: 1.35;
   text-align: left;
   cursor: pointer;
+}
+
+.ai-chatbot .ai-chatbot__proactive-notice-dismiss {
+  position: absolute;
+  top: 50%;
+  right: 0.55rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.8rem;
+  height: 1.8rem;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: rgba(24, 43, 37, 0.08);
+  color: var(--ai-chatbot-proactive-message-color);
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+.ai-chatbot__proactive-notice-dismiss:hover {
+  background: rgba(24, 43, 37, 0.16);
+}
+
+.ai-chatbot__proactive-notice-dismiss:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.ai-chatbot__proactive-notice-dismiss svg {
+  width: 0.95rem;
+  height: 0.95rem;
 }
 
 .ai-chatbot__proactive-notice-button:hover {

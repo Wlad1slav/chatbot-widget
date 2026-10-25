@@ -3,13 +3,15 @@ import { readFileSync } from 'node:fs';
 
 const widget = readFileSync(new URL('../../dist/chatbot-widget.iife.js', import.meta.url), 'utf8');
 const handles = ['travel-bottle', 'travel-towel', 'travel-mat'];
+const defaultTitleHandle = 'travel-bundle';
 const products = [
     { handle: handles[0], title: 'Travel Bottle', featured_image: '//cdn.shop.example/bottle.jpg', options: [{ name: 'Color', values: ['Ivory', 'Black'] }], variants: [{ id: 101, title: 'Ivory', price: 1999, available: true, options: ['Ivory'] }, { id: 102, title: 'Black', price: 1999, available: true, options: ['Black'] }] },
     { handle: handles[1], title: 'Travel Towel', featured_image: '//cdn.shop.example/towel.jpg', options: [{ name: 'Color', values: ['Blue', 'Black'] }], variants: [{ id: 201, title: 'Blue', price: 1499, available: true, options: ['Blue'] }, { id: 202, title: 'Black', price: 1499, available: false, options: ['Black'] }] },
-    { handle: handles[2], title: 'Travel Mat', featured_image: '//cdn.shop.example/mat.jpg', options: [{ name: 'Color', values: ['Green', 'Black'] }], variants: [{ id: 301, title: 'Green', price: 1199, available: true, options: ['Green'] }, { id: 302, title: 'Black', price: 1199, available: true, options: ['Black'] }] }
+    { handle: handles[2], title: 'Travel Mat', featured_image: '//cdn.shop.example/mat.jpg', options: [{ name: 'Color', values: ['Green', 'Black'] }], variants: [{ id: 301, title: 'Green', price: 1199, available: true, options: ['Green'] }, { id: 302, title: 'Black', price: 1199, available: true, options: ['Black'] }] },
+    { handle: defaultTitleHandle, title: 'ABDEEZ Travel Bundle', featured_image: '//cdn.shop.example/bundle.jpg', options: [{ name: 'Title', values: ['Default Title'] }], variants: [{ id: 401, title: 'Default Title', price: 6395, available: true, options: ['Default Title'] }] }
 ];
 
-async function setup(page, { failAdd = false, changePrice = false, soldOutProduct = false, sender = 'OUTPUT', cartEnabled = true, useDefaultLauncher = false, proactive = false, productPage = false, currentProductMarker = false, open = true } = {}) {
+async function setup(page, { failAdd = false, changePrice = false, soldOutProduct = false, sender = 'OUTPUT', cartEnabled = true, useDefaultLauncher = false, proactive = false, productPage = false, currentProductMarker = false, singleDefaultProduct = false, open = true } = {}) {
     const state = { chatRequests: [], resetRequests: [], additions: [], checkout: false, cart: [{ variant_id: 999, quantity: 2 }, { variant_id: 101, quantity: 1 }] };
     const reads = {};
     const pagePath = productPage ? '/products/travel-bottle' : '/';
@@ -27,7 +29,7 @@ async function setup(page, { failAdd = false, changePrice = false, soldOutProduc
             state.resetRequests.push(route.request().postDataJSON());
             return json({ data: { cleared: true } });
         }
-        if (url.pathname === '/api/chat/1') return json({ data: { sessionUuid: 'test-session', messages: [{ id: 1, type: sender, text: `A compact travel kit. Choose your options below.\n\n[View recommended products](https://shop.example/#chatbot-kit=${currentProductMarker ? handles[0] : handles.join(',')})` }] } });
+        if (url.pathname === '/api/chat/1') return json({ data: { sessionUuid: 'test-session', messages: [{ id: 1, type: sender, text: `A compact travel kit. Choose your options below.\n\n[View recommended products](https://shop.example/#chatbot-kit=${singleDefaultProduct ? defaultTitleHandle : currentProductMarker ? handles[0] : handles.join(',')})` }] } });
         if (url.pathname === '/en/cart.js') return json({ currency: 'USD', items: state.cart });
         if (url.pathname === '/en/cart/add.js') {
             const body = route.request().postDataJSON();
@@ -90,6 +92,17 @@ test('recommendations render as a product carousel with direct add-to-cart actio
     expect(state.additions).toEqual([{ items: [{ id: 201, quantity: 1 }] }]);
     expect(state.checkout).toBe(false);
     expect(state.cart.find(item => item.variant_id === 999).quantity).toBe(2);
+});
+
+test('a product with only Shopify Default Title hides the dropdown and adds its variant automatically', async ({ page }) => {
+    const state = await setup(page, { singleDefaultProduct: true });
+    const recommendation = page.getByRole('region', { name: 'Recommended products' });
+    await expect(recommendation.getByText('ABDEEZ Travel Bundle')).toBeVisible();
+    await expect(recommendation.getByRole('combobox')).toHaveCount(0);
+    await expect(recommendation.getByText('Default Title')).toHaveCount(0);
+    await recommendation.getByRole('button', { name: 'Add to cart' }).click();
+    await expect(recommendation.getByRole('button', { name: 'Added to cart' })).toBeVisible();
+    expect(state.additions).toEqual([{ items: [{ id: 401, quantity: 1 }] }]);
 });
 
 test('one click adds the full selected bundle without forcing checkout', async ({ page }) => {

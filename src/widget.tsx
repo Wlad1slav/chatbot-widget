@@ -18,7 +18,7 @@ import { useFbIosWebviewClass } from "./hooks/useFbIosWebviewClass"
 import type { ShopifyCartConfig } from './utils/shopify-kit'
 import { isShopifyProductHandle } from './utils/shopify-kit'
 import ProactiveNotification from "./components/proactive-notification"
-import ShopifyKit from "./components/shopify-kit"
+import CurrentProductAction from "./components/current-product-action"
 
 export type WidgetContext = {
   open: {
@@ -255,6 +255,12 @@ export default function ChatbotWidget({
     const handle = storefrontContext.product?.handle;
     return isShopifyProductHandle(handle) ? [handle] : [];
   }, [shopifyCart, storefrontContext]);
+  const currentProductVariantId = useMemo(() => {
+    const selectedVariant = storefrontContext?.product?.selectedOrFirstAvailableVariant;
+    if (!selectedVariant || typeof selectedVariant !== 'object' || Array.isArray(selectedVariant)) return undefined;
+    const id = (selectedVariant as Record<string, unknown>).id;
+    return Number.isSafeInteger(id) && Number(id) > 0 ? Number(id) : undefined;
+  }, [storefrontContext]);
   const normalizedOpenTriggerId = openTriggerId?.trim()
   const shouldRenderDefaultOpenButton = !normalizedOpenTriggerId
   const [triggerWindowInlineStyle, setTriggerWindowInlineStyle] = useState<React.CSSProperties>()
@@ -300,8 +306,10 @@ export default function ChatbotWidget({
     const offsetY = position?.offsetY ?? 0;
 
     const windowWidth = Math.min(384, viewportWidth - sidePadding * 2);
+    const responsiveHeightRatio = viewportWidth < 640 ? 0.78 : 0.70;
     const windowHeight = Math.min(
-      Math.round(viewportHeight * 0.65),
+      760,
+      Math.round(viewportHeight * responsiveHeightRatio),
       viewportHeight - sidePadding * 2
     );
 
@@ -670,7 +678,7 @@ export default function ChatbotWidget({
 
   const chatWindowClassName = `
     ${effectivePositionMode === "trigger" ? "fixed" : `absolute ${presetLayout.windowClassName} ${presetLayout.windowOriginClassName}`}
-    w-86 sm:w-96 h-[65vh] 
+    w-86 sm:w-96 h-[78vh] sm:h-[70vh] max-h-[760px]
     transform transition-all duration-300 ease-in-out
     ai-chatbot-window
     ${isOpen ? "scale-100 opacity-100" : "scale-0 opacity-0 pointer-events-none"}
@@ -738,10 +746,6 @@ export default function ChatbotWidget({
                 />
               ))}
 
-              {currentProductHandles.length === 1 && (
-                <ShopifyKit handles={currentProductHandles} context="current-product" />
-              )}
-
               {/* Typing Indicator */}
               {isTyping && messageInputPosition === "bottom" && (
                 <TypingIndicator />
@@ -782,14 +786,19 @@ export default function ChatbotWidget({
 
       {/* Chat Button */}
       {shouldRenderDefaultOpenButton && !(isOpen && effectivePositionMode === 'preset' && resolvedPreset === 'center') && (
-        <ChatbotOpenButton
-          isOpen={isOpen}
-          setIsOpen={setIsOpen}
-          imageUrl={launcherImageUrl}
-          imageAlt={launcherImageAlt}
-          label={launcherLabel}
-          pulse={launcherPulse}
-        />
+        <div className="ai-chatbot__launcher-actions">
+          {!isOpen && currentProductHandles.length === 1 && (
+            <CurrentProductAction handle={currentProductHandles[0]} initialVariantId={currentProductVariantId} />
+          )}
+          <ChatbotOpenButton
+            isOpen={isOpen}
+            setIsOpen={setIsOpen}
+            imageUrl={launcherImageUrl}
+            imageAlt={launcherImageAlt}
+            label={launcherLabel}
+            pulse={launcherPulse}
+          />
+        </div>
       )}
 
       {(shouldRenderDefaultOpenButton && !isOpen && displayNotify && !greetingOutside && !proactiveNotice) && (<NotificationBadge />)}

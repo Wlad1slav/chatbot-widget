@@ -159,4 +159,8 @@ export async function addKitToCart(items: KitItem[], beforeMutation: () => void)
     if (!Array.isArray(after.items) || !items.every(item => variantQuantity(after, item.id) >= variantQuantity(before, item.id) + item.quantity)) {
         throw new Error('We could not confirm the complete kit. Please review your cart before continuing.');
     }
+    if (typeof document !== 'undefined') {
+        document.dispatchEvent(new CustomEvent('cart:refresh', { detail: { source: 'ai-chatbot-widget', cart: after } }));
+        document.dispatchEvent(new CustomEvent('cart:updated', { detail: { source: 'ai-chatbot-widget', cart: after } }));
+    }
 }

@@ -17,7 +17,8 @@ Last update: **April 3, 2026**.
 - [buzzcrafts.art](https://buzzcrafts.art/) - Gift store centered on anniversary gifts by year and milestone-based present ideas.
 
 ## Features
-- [x] Shopify shopping cards: current images, separate option controls (size, color, etc.), prices, one-click addition to the existing cart, then checkout.
+- [x] Shopify product carousels: current images, separate option controls (size, color, etc.), prices, per-product add-to-cart actions and one-click addition of a complete selection.
+- [x] Product-page launcher action: a compact Add to cart button joined to the chat launcher, without a pinned product card inside the conversation.
 - [x] Proactive engagement after inactivity, with faster high-intent cart/checkout triggers, session limits and cooldowns.
 - [x] Branded launcher with optional image, label and attention pulse.
 - [x] Token-based theming (`theme` presets + `themeTokens` overrides + CSS variables).
@@ -50,7 +51,7 @@ shopifyCart: { storeDomain: 'shop.example' }
 
 The widget sends `capabilities.shopifyCart` with chat messages. The chatbot API validates the domain against the agent's allowed domains and adds generic shopping-card instructions. Product tools must return product URLs; the model selects handles from those results. No store-specific script, prompt installation, or activation step is required.
 
-Cards load current images, option dimensions, availability and prices from the current Shopify storefront. Fully sold-out products are omitted; if availability changes after the recommendation, the card updates before allowing checkout. Clicking the confirmation button adds the selected variants in one request, preserves existing cart items, verifies the result and opens checkout. Product recommendations alone do not change the cart. Clients without `shopifyCart` keep the normal text interface.
+Carousels load current images, option dimensions, availability and prices from the current Shopify storefront. Fully sold-out products are omitted; if availability changes after the recommendation, the carousel updates before allowing a cart action. Shoppers can add one recommended item directly or add the complete multi-product selection in one request. Existing cart items are preserved and the widget verifies the result without forcing a checkout redirect. On product pages, Add to cart is joined to the closed chat launcher instead of pinning a product card inside the conversation. Product recommendations alone do not change the cart. Clients without `shopifyCart` keep the normal text interface.
 
 Publish normally with `npm publish` (or `npm run deploy`); `prepublishOnly` type-checks and builds the package. Set the published version in the theme's CDN URL and deploy the updated chatbot API.
 

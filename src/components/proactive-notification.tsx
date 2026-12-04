@@ -3,17 +3,19 @@ import { ChevronRight, X } from "lucide-react";
 export default function ProactiveNotification({
     message,
     placement = "above",
+    hideOnMobile = false,
     onOpen,
     onDismiss
 }: {
     message: string;
     placement?: "above" | "below";
+    hideOnMobile?: boolean;
     onOpen: () => void;
     onDismiss: () => void;
 }) {
     return (
         <div
-            className={`ai-chatbot__proactive-notice ai-chatbot__proactive-notice--${placement}`}
+            className={`ai-chatbot__proactive-notice ai-chatbot__proactive-notice--${placement}${hideOnMobile ? " ai-chatbot__proactive-notice--hide-mobile" : ""}`}
             role="status"
             aria-live="polite"
         >

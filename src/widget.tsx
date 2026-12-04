@@ -67,6 +67,7 @@ export type MessageInputPosition = "bottom" | "top";
 
 export type ProactiveEngagementConfig = {
   enabled?: boolean;
+  hideOnMobile?: boolean;
   delayMs?: number;
   idleMs?: number;
   highIntentDelayMs?: number;
@@ -779,6 +780,7 @@ export default function ChatbotWidget({
       {(shouldRenderDefaultOpenButton && !isOpen && proactiveNotice) && (
         <ProactiveNotification
           message={proactiveNotice}
+          hideOnMobile={proactiveEngagement?.hideOnMobile}
           placement={resolvedPreset.startsWith("top") ? "below" : "above"}
           onOpen={() => {
             setProactiveNotice(undefined);

@@ -408,6 +408,12 @@
   animation: proactive-notice-in 180ms ease-out both;
 }
 
+@media screen and (max-width: 768px) {
+  .ai-chatbot__proactive-notice--hide-mobile {
+    display: none;
+  }
+}
+
 .ai-chatbot__proactive-notice--above {
   bottom: calc(100% + 0.75rem);
 }

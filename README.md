@@ -179,6 +179,7 @@ Thank you for reaching out! 💬`
 
             proactiveEngagement: {
                 enabled: true,
+                hideOnMobile: true, // optional: hide at viewport widths up to 768px
                 delayMs: 15000,
                 highIntentDelayMs: 5000,
                 productDelayMs: 8000,
@@ -189,6 +190,7 @@ Thank you for reaching out! 💬`
                 productMessages: ['Questions about this product? Ask me about options or features.']
             },
 
+            // Hidden notices still follow the schedule and count toward session limits.
             storefrontContext: {
                 pageType: 'product',
                 pageUrl: window.location.href,

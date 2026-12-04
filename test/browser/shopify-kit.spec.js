@@ -11,14 +11,14 @@ const products = [
     { handle: defaultTitleHandle, title: 'ABDEEZ Travel Bundle', featured_image: '//cdn.shop.example/bundle.jpg', options: [{ name: 'Title', values: ['Default Title'] }], variants: [{ id: 401, title: 'Default Title', price: 6395, available: true, options: ['Default Title'] }] }
 ];
 
-async function setup(page, { failAdd = false, changePrice = false, soldOutProduct = false, sender = 'OUTPUT', cartEnabled = true, useDefaultLauncher = false, proactive = false, productPage = false, currentProductMarker = false, singleDefaultProduct = false, open = true } = {}) {
+async function setup(page, { failAdd = false, changePrice = false, soldOutProduct = false, sender = 'OUTPUT', cartEnabled = true, useDefaultLauncher = false, proactive = false, hideOnMobile = false, productPage = false, currentProductMarker = false, singleDefaultProduct = false, open = true } = {}) {
     const state = { chatRequests: [], resetRequests: [], additions: [], checkout: false, cart: [{ variant_id: 999, quantity: 2 }, { variant_id: 101, quantity: 1 }] };
     const reads = {};
     const pagePath = productPage ? '/products/travel-bottle' : '/';
     await page.route('http://shop.example/**', async route => {
         const url = new URL(route.request().url());
         const json = data => route.fulfill({ json: data });
-        if (url.pathname === pagePath) return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="background:#f4f2eb;font-family:Arial;padding:40px"><h1>Shopify kit test</h1><p>Isolated test storefront. Products and cart responses are fixtures; no order is placed.</p><button id="open-chat">Open shopping assistant</button><div id="chatbot"></div><script src="/widget.js"></script><script>window.Shopify={routes:{root:'/en/'}};ChatbotWidget.mountChatbotWidget('#chatbot',{apiBaseUrl:'/api/chat/1',title:'Shopping assistant',${useDefaultLauncher ? "position:{mode:'preset',preset:'bottom-center'},launcherImageUrl:'https://cdn.shop.example/logo.png',launcherLabel:'Ask DEENIN',launcherPulse:true," : "openTriggerId:'open-chat',"}${proactive ? "proactiveEngagement:{enabled:true,delayMs:1000,highIntentDelayMs:1000,productDelayMs:1000,cooldownMs:0,maxPromptsPerSession:2,messages:['Need the right DEENIN setup? I can build a prayer, wudhu, or travel kit for you.','Let me build your kit.'],highIntentMessages:['Still deciding? I can help you choose.'],productMessages:['Questions about Travel Bottle?']}," : ''}${cartEnabled ? "shopifyCart:{storeDomain:'shop.example'}," : ''}${productPage ? "storefrontContext:{pageType:'product',pageUrl:'http://shop.example/products/travel-bottle',pageTitle:'Travel Bottle',product:{id:101,handle:'travel-bottle',title:'Travel Bottle',description:'Compact bottle for travel.',options:[{name:'Color',values:['Ivory','Black']}],variants:[{id:101,title:'Ivory',available:true}],selectedOrFirstAvailableVariant:{id:101,title:'Ivory',available:true}}}," : ''}theme:{preset:'boring',tokens:{headerLogoBorder:'3px solid #fff'}}});</script></body></html>` });
+        if (url.pathname === pagePath) return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="background:#f4f2eb;font-family:Arial;padding:40px"><h1>Shopify kit test</h1><p>Isolated test storefront. Products and cart responses are fixtures; no order is placed.</p><button id="open-chat">Open shopping assistant</button><div id="chatbot"></div><script src="/widget.js"></script><script>window.Shopify={routes:{root:'/en/'}};ChatbotWidget.mountChatbotWidget('#chatbot',{apiBaseUrl:'/api/chat/1',title:'Shopping assistant',${useDefaultLauncher ? "position:{mode:'preset',preset:'bottom-center'},launcherImageUrl:'https://cdn.shop.example/logo.png',launcherLabel:'Ask DEENIN',launcherPulse:true," : "openTriggerId:'open-chat',"}${proactive ? `proactiveEngagement:{enabled:true,hideOnMobile:${hideOnMobile},delayMs:1000,highIntentDelayMs:1000,productDelayMs:1000,cooldownMs:0,maxPromptsPerSession:2,messages:['Need the right DEENIN setup? I can build a prayer, wudhu, or travel kit for you.','Let me build your kit.'],highIntentMessages:['Still deciding? I can help you choose.'],productMessages:['Questions about Travel Bottle?']},` : ''}${cartEnabled ? "shopifyCart:{storeDomain:'shop.example'}," : ''}${productPage ? "storefrontContext:{pageType:'product',pageUrl:'http://shop.example/products/travel-bottle',pageTitle:'Travel Bottle',product:{id:101,handle:'travel-bottle',title:'Travel Bottle',description:'Compact bottle for travel.',options:[{name:'Color',values:['Ivory','Black']}],variants:[{id:101,title:'Ivory',available:true}],selectedOrFirstAvailableVariant:{id:101,title:'Ivory',available:true}}}," : ''}theme:{preset:'boring',tokens:{headerLogoBorder:'3px solid #fff'}}});</script></body></html>` });
         if (url.pathname === '/widget.js') return route.fulfill({ contentType: 'application/javascript; charset=utf-8', body: widget });
         if (url.pathname === '/api/chat/1' && route.request().method() === 'POST') {
             state.chatRequests.push(route.request().postDataJSON());
@@ -210,6 +210,21 @@ test('a proactive notice appears on schedule and persists through unrelated user
     await expect(notice).toHaveCount(0);
     await page.waitForTimeout(1200);
     await expect(notice).toHaveCount(0);
+});
+
+test('mobile hiding is optional and responds to viewport changes', async ({ page }) => {
+    await page.setViewportSize({ width: 768, height: 800 });
+    await setup(page, { useDefaultLauncher: true, proactive: true, hideOnMobile: true, open: false });
+    const notice = page.locator('.ai-chatbot__proactive-notice');
+    await expect(notice).toHaveCount(1, { timeout: 3000 });
+    await expect(notice).toBeHidden();
+    await page.setViewportSize({ width: 769, height: 800 });
+    await expect(notice).toBeVisible();
+
+    await page.setViewportSize({ width: 768, height: 800 });
+    await page.evaluate(() => sessionStorage.clear());
+    await setup(page, { useDefaultLauncher: true, proactive: true, open: false });
+    await expect(page.locator('.ai-chatbot__proactive-notice')).toBeVisible({ timeout: 3000 });
 });
 
 test('proactive message collections rotate after the chat is reopened', async ({ page }) => {
